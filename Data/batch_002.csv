@@ -1,0 +1,11 @@
+eventid,date,item,quantity,totalprice
+001,2023-10-05,Whole Milk,3,4.95
+002,2023-10-06,Brown Rice,5,7.8
+003,2023-10-07,Tomato Paste,1,2.49
+004,2023-10-08,Chicken Breast,2,15.99
+005,2023-10-09,Avocado,6,3.48
+006,2023-10-10,Quinoa,4,5.99
+007,2023-10-11,Almond Milk,2,6.49
+008,2023-10-12,Eggs (Carton),1,5.79
+009,2023-10-13,Whole Wheat Bread,4,6.99
+010,2023-10-14,Organic Spinach,5,3.98
