@@ -1,8 +1,8 @@
 from ingestion.api_client import generate_healthcare_data
-from conversion import process_healthcare_data
-from transformations import clean_healthcare_data
-from validation import validate_data
-from loader import load_to_neon
+from conversion.conversion_csv import process_healthcare_data
+from transformations.transformations import clean_healthcare_data
+from validation.validation import validate_data
+from storage.loader import load_to_neon
 from pathlib import Path
 
 # Put your prompt here or import from config
