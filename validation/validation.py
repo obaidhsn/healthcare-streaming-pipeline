@@ -10,7 +10,7 @@ def validate_data(batch_id):
     input_path = Path(f"data/processed/clean_{batch_id}.csv")
     df = pd.read_csv(input_path)
 
-    gx_df = gx.from_pandas(df)
+    gx_df = gx.dataset.PandasDataset(df)
 
     # -----------------------------
     # 2. Define validations
