@@ -3,9 +3,10 @@ from conversion import process_healthcare_data
 from transformations import clean_healthcare_data
 from validation import validate_data
 from loader import load_to_neon
+from pathlib import Path
 
 # Put your prompt here or import from config
-BASE_PROMPT = "Your prompt here"
+BASE_PROMPT = Path("base_prompt.txt").read_text()
 
 
 def run_pipeline(batch_id):
