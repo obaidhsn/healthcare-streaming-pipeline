@@ -54,6 +54,16 @@ def process_healthcare_data(data, batch_id):
     # -----------------------------
     # 3. Merge DataFrames
     # -----------------------------
+    # df = df_patients.merge(df_diagnosis, on="patient_id", how="left")
+    # df = df.merge(df_vitals, on="patient_id", how="left")
+
+    # Take only ONE diagnosis per patient
+    df_diagnosis = df_diagnosis.drop_duplicates(subset=["patient_id"])
+    
+    # Take only ONE vital per patient
+    df_vitals = df_vitals.drop_duplicates(subset=["patient_id"])
+    
+    # Merge safely (1-to-1 now)
     df = df_patients.merge(df_diagnosis, on="patient_id", how="left")
     df = df.merge(df_vitals, on="patient_id", how="left")
 
