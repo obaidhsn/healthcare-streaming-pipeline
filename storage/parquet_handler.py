@@ -48,7 +48,28 @@ def write_parquet(data, base_path: str) -> str:
     filename = generate_filename()
     filepath = os.path.join(base_path, filename)
 
-    table = pa.Table.from_pandas(df)
-    pq.write_table(table, filepath)
+    try:
+        table = pa.Table.from_pandas(df)
+        pq.write_table(table, filepath)
+    except Exception as e:
+        print(f"Error writing Parquet file {filepath}: {e}")
+        return None
 
     return filepath
+
+def read_parquet(file_path: str) -> pd.DataFrame:
+    """
+    Read a Parquet file into a DataFrame.
+
+    Args:
+        file_path (str): The path to the Parquet file.
+
+    Returns:
+        pd.DataFrame: The data read from the Parquet file.
+    """
+    try:
+        df = pd.read_parquet(file_path)
+        return df
+    except Exception as e:
+        print(f"Error reading Parquet file {file_path}: {e}")
+        return None
