@@ -19,20 +19,27 @@ def clean_healthcare_data(batch_id):
     # Handle missing important fields
     df = df.dropna(subset=["patient_id", "first_name"])
 
-    # Fix numeric columns
-    df["heart_rate"] = pd.to_numeric(df["heart_rate"], errors="coerce")
-    df["bmi"] = pd.to_numeric(df["bmi"], errors="coerce")
+    # Fix numeric columns (only if they exist)
+    if "heart_rate" in df.columns:
+        df["heart_rate"] = pd.to_numeric(df["heart_rate"], errors="coerce")
 
-    # Remove unrealistic values
-    df = df[(df["heart_rate"] >= 40) & (df["heart_rate"] <= 180)]
-    df = df[(df["bmi"] > 10) & (df["bmi"] < 60)]
+    if "bmi" in df.columns:
+        df["bmi"] = pd.to_numeric(df["bmi"], errors="coerce")
 
-    # Fix gender values
-    df["gender"] = df["gender"].astype(str).str.strip().str.capitalize()
-    df["gender"] = df["gender"].replace({"M": "Male", "F": "Female"})
-    df["gender"] = df["gender"].where(
-        df["gender"].isin(["Male", "Female", "Other"]), "Other"
-    )
+    # Remove unrealistic values (only if columns exist)
+    if "heart_rate" in df.columns:
+        df = df[(df["heart_rate"] >= 40) & (df["heart_rate"] <= 180)]
+
+    if "bmi" in df.columns:
+        df = df[(df["bmi"] > 10) & (df["bmi"] < 60)]
+
+    # Fix gender values (only if column exists)
+    if "gender" in df.columns:
+        df["gender"] = df["gender"].astype(str).str.strip().str.capitalize()
+        df["gender"] = df["gender"].replace({"M": "Male", "F": "Female"})
+        df["gender"] = df["gender"].where(
+            df["gender"].isin(["Male", "Female", "Other"]), "Other"
+        )
 
     # -----------------------------
     # 3. Save cleaned data
