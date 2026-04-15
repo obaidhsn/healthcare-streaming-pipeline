@@ -2,11 +2,11 @@ import pandas as pd
 from pathlib import Path
 
 
-def clean_healthcare_data():
+def clean_healthcare_data(batch_id):
     # -----------------------------
     # 1. Load raw data
     # -----------------------------
-    input_path = Path("data/raw/healthcare_raw.csv")
+    input_path = Path(f"data/raw/raw_{batch_id}.csv")
     df = pd.read_csv(input_path)
 
     # -----------------------------
@@ -40,10 +40,17 @@ def clean_healthcare_data():
     output_path = Path("data/processed")
     output_path.mkdir(parents=True, exist_ok=True)
 
-    file_path = output_path / "healthcare_clean.csv"
+    file_path = output_path / f"clean_{batch_id}.csv"
     df.to_csv(file_path, index=False)
 
     print(f"\nCleaned file saved at: {file_path}")
     print("\nPreview:\n", df.head())
 
     return df
+
+
+# -----------------------------
+# Entry point
+# -----------------------------
+if __name__ == "__main__":
+    clean_healthcare_data(batch_id="batch_1")
