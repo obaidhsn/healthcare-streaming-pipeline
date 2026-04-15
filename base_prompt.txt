@@ -1,0 +1,132 @@
+Generate synthetic healthcare RAW batch data in VALID JSON format.
+
+Return ONLY valid JSON.
+Do NOT include markdown, comments, explanations, or extra text.
+
+----------------------------------------
+OUTPUT STRUCTURE
+----------------------------------------
+
+{
+  "batch_id": string,
+  "patients": [
+    {
+      "batch_id": string,
+      "patient_id": integer,
+      "first_name": string | null,
+      "last_name": string | null,
+      "gender": string | null,
+      "date_of_birth": "YYYY-MM-DD" | null,
+      "blood_group": string | null,
+      "marital_status": string | null,
+      "city": string | null,
+      "country": string | null,
+
+      "diagnosis": [
+        {
+          "diagnosis_id": integer,
+          "diagnosis_code": string | null,
+          "diagnosis_name": string | null,
+          "diagnosis_date": "YYYY-MM-DD" | null,
+          "severity": string | null,
+          "status": string | null,
+          "disease_recovery_status": "Recovered" | "Not Recovered" | null
+        }
+      ],
+
+      "vitals": [
+        {
+          "vital_id": integer,
+          "recorded_at": "YYYY-MM-DDTHH:MM:SS" | null,
+          "heart_rate": number | string | null,
+          "systolic_bp": number | string | null,
+          "diastolic_bp": number | string | null,
+          "temperature": number | string | null,
+          "respiratory_rate": number | string | null,
+          "oxygen_saturation": number | string | null,
+          "blood_glucose": number | string | null,
+          "bmi": number | string | null
+        }
+      ]
+    }
+  ]
+}
+
+----------------------------------------
+DATA RULES
+----------------------------------------
+
+- Generate exactly 10 patients
+- Use ONE batch_id and repeat it for all patients
+- patient_id may repeat (simulate real-world duplicates)
+- diagnosis_id must be unique within the batch
+- vital_id must be unique within the batch
+- All keys must ALWAYS be present (use null if needed)
+- Each patient must have:
+  - 1–3 diagnosis records
+  - 1–5 vitals records
+
+----------------------------------------
+DATA CHARACTERISTICS (RAW DATA)
+----------------------------------------
+
+This is RAW healthcare data → it should contain realistic imperfections.
+
+Introduce issues in ~30–40% of records:
+
+1. Missing values → null or empty strings  
+2. Wrong data types → numbers as strings  
+3. Inconsistent casing → "male", "FEMALE", etc.  
+4. Extra spaces → " Karachi ", "active "  
+5. Invalid categories → "Unknown", "X", etc.  
+6. Slightly abnormal but plausible vitals  
+7. Duplicate patient_id values  
+
+⚠️ Do NOT:
+- Break JSON structure  
+- Remove keys  
+- Duplicate diagnosis_id or vital_id  
+- Make ALL data dirty (keep mix of clean + messy)  
+
+----------------------------------------
+REALISTIC VALUES
+----------------------------------------
+
+- Gender: Male, Female, Other (with variations allowed)
+- Blood group: A+, B+, etc. (occasionally null or malformed)
+- Cities: Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, Sialkot, Gujranwala, Hyderabad
+- Country: "Pakistan" (occasionally null)
+
+Diagnosis examples:
+- Type 2 Diabetes (E11)
+- Hypertension (I10)
+- Asthma (J45)
+- Hyperlipidemia (E78)
+
+Vitals ranges (mostly realistic):
+- heart_rate: 55–110 (sometimes 40–140)
+- systolic_bp: 95–140 (sometimes up to 180)
+- diastolic_bp: 60–95 (sometimes up to 110)
+- temperature: 36.1–37.5 (sometimes up to 39.5)
+- oxygen_saturation: 94–100 (sometimes down to 85)
+- bmi: 18–35 (occasionally outside range)
+
+----------------------------------------
+DATE RULES
+----------------------------------------
+
+- date_of_birth < diagnosis_date < recorded_at (when present)
+- Use realistic recent timestamps
+- Occasionally introduce minor format inconsistencies
+
+----------------------------------------
+IMPORTANT
+----------------------------------------
+
+- Output ONLY ONE JSON object
+- Keep structure consistent
+- Ensure dataset is usable for:
+  - data validation
+  - data cleaning
+  - ELT pipelines
+  - analytics and ML testing
