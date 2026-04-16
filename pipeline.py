@@ -1,54 +1,57 @@
-from dataset_generator.dataset_generator_client import generate_healthcare_data
-from conversion.conversion_csv import process_healthcare_data
-from transformations.transformations import clean_healthcare_data
-from validation.validation import validate_data
-from storage.loader import load_to_neon
-from pathlib import Path
-
-# Put your prompt here or import from config
-
+import requests
+import pandas as pd
+from transformations.transformations import DataCleaner
+from validation.validation import DataValidator
+from storage.csv_handler import write_csv
+from storage.parquet_handler import write_parquet
+from storage.postgresql_handler import PostgreSQLHandler
+from config import Config
 
 
 def run_pipeline(batch_id):
-    print(f"\n Running pipeline for {batch_id}")
+    try:
+        # Step 1: Extract
+        response = requests.get(Config.DATA_API_URL, timeout=600)
+        response.raise_for_status()
+        data = response.json().get("data", [])
 
-    # -----------------------------
-    # 1. Generate data
-    # -----------------------------
-    data = generate_healthcare_data(BASE_PROMPT)
+        batch_id = data['batch_id']
 
-    if data is None:
-        print(f"❌ Data generation failed for {batch_id}")
-        return
-
-    # -----------------------------
-    # 2. Convert → RAW
-    # -----------------------------
-    process_healthcare_data(data, batch_id)
-
-    # -----------------------------
-    # 3. Transform → CLEAN
-    # -----------------------------
-    clean_healthcare_data(batch_id)
-
-    # -----------------------------
-    # 4. Validate
-    # -----------------------------
-    validate_data(batch_id)
-
-    # -----------------------------
-    # 5. Load to Neon (if valid)
-    # -----------------------------
-    load_to_neon(batch_id)
-
-    print(f"✅ Pipeline completed for {batch_id}")
+        df = pd.DataFrame(data['records'])
+        print(f"Batch {batch_id}: Data extracted successfully.")
 
 
-# -----------------------------
-# Run multiple batches
-# -----------------------------
+        # Step 2: Save raw data
+        write_csv(data, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.csv")
+        write_parquet(data, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.parquet")
+        print(f"Batch {batch_id}: Raw data saved successfully.")
+
+        # Step 3: Transform
+        cleaner = DataCleaner()
+        df = cleaner.process(df)
+        print(f"Batch {batch_id}: Data transformed successfully.")
+
+        # Step 4: Validate
+        validator = DataValidator()
+        validation_results = validator.validate(df)
+        print(f"Batch {batch_id}: Data validation completed.")
+        print(validation_results)
+
+        # Step 5: Save Processed Data
+        write_csv(df, Config.PROCESSED_DATA_PATH, filename=f"{batch_id}_processed.csv")
+        write_parquet(df, Config.PROCESSED_DATA_PATH, filename=f"{batch_id}_processed.parquet")
+        print(f"Batch {batch_id}: Processed data saved successfully.")
+
+        # Step 6: Load to PostgreSQL
+        pg_handler = PostgreSQLHandler(Config.POSTGRES_CONNECTION_STRING)
+        pg_handler.insert_dataframe(df, table_name=f"healthcare_data")
+
+    except Exception as e:
+        print(f"Batch {batch_id}: Error in pipeline - {e}")
+
+
 if __name__ == "__main__":
-    NUM_BATCHES = 2  # change as needed
+    NUM_BATCHES = 2  
 
     for i in range(1, NUM_BATCHES + 1):
         batch_id = f"batch_{i}"

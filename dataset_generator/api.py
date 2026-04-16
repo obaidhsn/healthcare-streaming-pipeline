@@ -32,4 +32,4 @@ def get_data():
     
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host=Config.DATA_API_HOST, port=Config.DATA_API_PORT)
+    uvicorn.run(app, host="0.0.0.0", port=8001)
