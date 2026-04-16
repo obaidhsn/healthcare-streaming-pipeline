@@ -4,12 +4,12 @@ Return ONLY valid JSON.
 Do NOT include markdown, comments, explanations, or extra text.
 
 ----------------------------------------
-OUTPUT STRUCTURE
+OUTPUT STRUCTURE (FLAT - NO NESTING)
 ----------------------------------------
 
 {
   "batch_id": string,
-  "patients": [
+  "records": [
     {
       "batch_id": string,
       "patient_id": integer,
@@ -22,32 +22,24 @@ OUTPUT STRUCTURE
       "city": string | null,
       "country": string | null,
 
-      "diagnosis": [
-        {
-          "diagnosis_id": integer,
-          "diagnosis_code": string | null,
-          "diagnosis_name": string | null,
-          "diagnosis_date": "YYYY-MM-DD" | null,
-          "severity": string | null,
-          "status": string | null,
-          "disease_recovery_status": "Recovered" | "Not Recovered" | null
-        }
-      ],
+      "diagnosis_id": integer,
+      "diagnosis_code": string | null,
+      "diagnosis_name": string | null,
+      "diagnosis_date": "YYYY-MM-DD" | null,
+      "severity": string | null,
+      "status": string | null,
+      "disease_recovery_status": "Recovered" | "Not Recovered" | null,
 
-      "vitals": [
-        {
-          "vital_id": integer,
-          "recorded_at": "YYYY-MM-DDTHH:MM:SS" | null,
-          "heart_rate": number | string | null,
-          "systolic_bp": number | string | null,
-          "diastolic_bp": number | string | null,
-          "temperature": number | string | null,
-          "respiratory_rate": number | string | null,
-          "oxygen_saturation": number | string | null,
-          "blood_glucose": number | string | null,
-          "bmi": number | string | null
-        }
-      ]
+      "vital_id": integer,
+      "recorded_at": "YYYY-MM-DDTHH:MM:SS" | null,
+      "heart_rate": number | string | null,
+      "systolic_bp": number | string | null,
+      "diastolic_bp": number | string | null,
+      "temperature": number | string | null,
+      "respiratory_rate": number | string | null,
+      "oxygen_saturation": number | string | null,
+      "blood_glucose": number | string | null,
+      "bmi": number | string | null
     }
   ]
 }
@@ -56,15 +48,12 @@ OUTPUT STRUCTURE
 DATA RULES
 ----------------------------------------
 
-- Generate exactly 10 patients
-- Use ONE batch_id and repeat it for all patients
+- Generate exactly 10–20 records
+- Use ONE batch_id and repeat it for all records
 - patient_id may repeat (simulate real-world duplicates)
 - diagnosis_id must be unique within the batch
 - vital_id must be unique within the batch
 - All keys must ALWAYS be present (use null if needed)
-- Each patient must have:
-  - 1–3 diagnosis records
-  - 1–5 vitals records
 
 ----------------------------------------
 DATA CHARACTERISTICS (RAW DATA)
