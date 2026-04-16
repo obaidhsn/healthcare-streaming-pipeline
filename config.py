@@ -14,6 +14,10 @@ class Config:
         "password": os.getenv("POSTGRES_PASSWORD")
     }
 
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL")
+    OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL")
+
     DATA_API_HOST = os.getenv("DATA_API_HOST", "localhost")
     DATA_API_PORT = int(os.getenv("DATA_API_PORT", 8000))
 
