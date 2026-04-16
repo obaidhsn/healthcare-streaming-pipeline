@@ -1,73 +1,58 @@
-# The previous version is stored below and has been commented out.
-# Version 2
 import os
 import json
+import requests
 import google.generativeai as genai
 from dotenv import load_dotenv
 
 load_dotenv()
-
-# Configure API key - Use your own key
-genai.configure(api_key=os.getenv("GEMINI_API_KEY")) 
+genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
 
 def generate_healthcare_data(prompt):
+    gemini_api_key = os.getenv("GEMINI_API_KEY")
+    ollama_model = os.getenv("OLLAMA_MODEL")
+    ollama_base_url = os.getenv("OLLAMA_BASE_URL")
+
+    if not gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is missing in .env")
+
+    if not ollama_model:
+        raise RuntimeError("OLLAMA_MODEL is missing in .env")
+
+    if not ollama_base_url:
+        raise RuntimeError("OLLAMA_BASE_URL is missing in .env")
+
     try:
         model = genai.GenerativeModel("gemini-2.5-flash")
-
-        response = model.generate_content(prompt) # Base prompt will be given by us to generate data
-
-        # Extract text safely
+        response = model.generate_content(prompt)
         text = response.text.strip()
+    except Exception as gemini_error:
+        try:
+            response = requests.post(
+                f"{ollama_base_url.rstrip('/')}/api/generate",
+                json={
+                    "model": ollama_model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "format": "json",
+                },
+                timeout=600,
+            )
+            response.raise_for_status()
+            ollama_response = response.json()
+            text = (ollama_response.get("response") or "").strip()
 
-        # Optional: remove markdown if Gemini adds it
-        if text.startswith("```"):
-            text = "\n".join(text.split("\n")[1:-1])
+            if not text:
+                raise RuntimeError("Ollama returned an empty response.")
+        except Exception as ollama_error:
+            raise RuntimeError(
+                f"Gemini request failed: {gemini_error} | "
+                f"Ollama request failed: {ollama_error}"
+            ) from ollama_error
 
-        data = json.loads(text)
+    if text.startswith("```"):
+        text = "\n".join(text.split("\n")[1:-1]).strip()
 
-        return data
-
-    except Exception as e:
-        print(f"Error generating data: {e}")
-        return None
-
-
-# Version 1      
-# import requests
-
-# def fetch_data(api_url: str, 
-#                timeout: int = 10,
-#                headers: dict = None,
-#                params: dict = None,
-#                data: dict = None,
-#                ) -> dict:
-#     """
-#     Fetch data from the given API URL.
-
-#     Args:
-#         api_url (str): The URL of the API endpoint.
-#         timeout (int): The timeout for the API request in seconds.
-#         headers (dict): Optional headers to include in the API request.
-#         params (dict): Optional query parameters to include in the API request.
-#         data (dict): Optional data to include in the API request.
-
-#     Returns:
-#         dict: The JSON response from the API.
-#     """
-#     try:
-#         response = requests.get(api_url, 
-#                                 headers=headers,
-#                                 params=params,
-#                                 data=data,
-#                                 timeout=timeout)
-#         response.raise_for_status()
-#         return response.json()
-#     except requests.Timeout as timeout_err:
-#         print(f"Request timed out: {timeout_err}")
-#         return None
-#     except requests.RequestException as e:
-#         print(f"Error fetching data from {api_url}: {e}")
-#         return None
-#     except Exception as e:
-#         print(f"An unexpected error occurred: {e}")
-#         return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as json_error:
+        raise RuntimeError(f"Model returned invalid JSON: {json_error}") from json_error

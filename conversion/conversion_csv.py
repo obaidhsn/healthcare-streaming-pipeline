@@ -22,12 +22,3 @@ def process_healthcare_data(data, batch_id):
     return df
 
 
-# -----------------------------
-# Entry point
-# -----------------------------
-if __name__ == "__main__":
-    from your_module import generate_healthcare_data, BASE_PROMPT
-
-    data = generate_healthcare_data(BASE_PROMPT)
-
-    process_healthcare_data(data, batch_id="batch_1")
