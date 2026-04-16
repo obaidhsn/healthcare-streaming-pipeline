@@ -19,13 +19,14 @@ def generate_filename(prefix="raw"):
     return f"{prefix}_{timestamp}.parquet"
 
 
-def write_parquet(data, base_path: str) -> str:
+def write_parquet(data, base_path: str, filename=None) -> str:
     """
     Write data to a Parquet file.
 
     Args:
         data: The data to write, either as a dict of columns or a list of records.
         base_path (str): The directory where the Parquet file will be saved.
+        filename (str, optional): The name of the Parquet file. If not provided, a name will be generated.
 
     Returns:
         str: The file path of the written Parquet file.
@@ -45,7 +46,8 @@ def write_parquet(data, base_path: str) -> str:
 
     os.makedirs(base_path, exist_ok=True)
 
-    filename = generate_filename()
+    if filename is None:
+        filename = generate_filename()
     filepath = os.path.join(base_path, filename)
 
     try:
