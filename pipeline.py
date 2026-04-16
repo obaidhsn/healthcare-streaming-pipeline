@@ -1,4 +1,4 @@
-from ingestion.api_client import generate_healthcare_data
+from dataset_generator.dataset_generator_client import generate_healthcare_data
 from conversion.conversion_csv import process_healthcare_data
 from transformations.transformations import clean_healthcare_data
 from validation.validation import validate_data
@@ -6,7 +6,7 @@ from storage.loader import load_to_neon
 from pathlib import Path
 
 # Put your prompt here or import from config
-BASE_PROMPT = Path("base_prompt.txt").read_text(encoding="utf-8")
+
 
 
 def run_pipeline(batch_id):
