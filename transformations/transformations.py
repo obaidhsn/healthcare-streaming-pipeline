@@ -4,12 +4,12 @@ class DataCleaner:
     def __init__(self):
         pass
 
-    def basic_cleaning(self, df):
+    def basic_cleaning(self, df) -> pd.DataFrame:
         df = df.drop_duplicates()
         df = df.dropna(subset=["patient_id", "first_name"])
         return df
 
-    def clean_numeric(self, df):
+    def clean_numeric(self, df) -> pd.DataFrame:
         if "heart_rate" in df.columns:
             df["heart_rate"] = pd.to_numeric(df["heart_rate"], errors="coerce")
             df = df[(df["heart_rate"] >= 40) & (df["heart_rate"] <= 180)]
@@ -20,7 +20,7 @@ class DataCleaner:
 
         return df
 
-    def clean_categorical(self, df):
+    def clean_categorical(self, df) -> pd.DataFrame:
         if "gender" in df.columns:
             df["gender"] = df["gender"].astype(str).str.strip().str.capitalize()
             df["gender"] = df["gender"].replace({"M": "Male", "F": "Female"})
@@ -30,7 +30,7 @@ class DataCleaner:
 
         return df
 
-    def process(self, df: pd.DataFrame):
+    def process(self, df: pd.DataFrame) -> pd.DataFrame:
 
         df = self.basic_cleaning(df)
         df = self.clean_numeric(df)
