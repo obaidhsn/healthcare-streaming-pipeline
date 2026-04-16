@@ -41,6 +41,9 @@ def write_parquet(data, base_path: str, filename=None) -> str:
         else:
             df = pd.DataFrame([data]) 
 
+    elif isinstance(data, pd.DataFrame):
+        df = data
+
     else:
         raise ValueError("Unsupported data format")
 
