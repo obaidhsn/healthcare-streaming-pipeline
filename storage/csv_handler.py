@@ -25,7 +25,7 @@ def write_csv(data, base_path: str, filename=None) -> str:
         data: The data to write, either as a dict of columns or a list of records.
         base_path (str): The directory where the CSV file will be saved.
         filename (str, optional): The name of the CSV file. If not provided, a name will be generated.
-        
+
     Returns:
         str: The file path of the written CSV file.
     """
@@ -38,6 +38,9 @@ def write_csv(data, base_path: str, filename=None) -> str:
             df = pd.DataFrame(data) 
         else:
             df = pd.DataFrame([data]) 
+    
+    elif isinstance(data, pd.DataFrame):
+        df = data
 
     else:
         raise ValueError("Unsupported data format")
