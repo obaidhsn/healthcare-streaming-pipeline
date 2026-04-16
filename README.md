@@ -1,71 +1,62 @@
 # DE-Project-Group1
 
-## Step 1: Generate Synthetic Data
+## Run the Data Pipeline
 
-This project currently generates synthetic data using:
-- Gemini as the primary model
-- Ollama as the fallback model if Gemini has a transport or HTTP failure
-
-### Files Used
-
-- Main generator: `synthethic_data_generator/main.py`
-- Fallback setup notebook: `synthethic_data_generator/fallback_model_download.ipynb`
-- Environment config: `.env`
+This project uses a local API service plus a pipeline runner.
 
 ### Prerequisites
 
-1. Install Python dependencies:
-
+1. Install dependencies:
 ```bash
-pip install requests python-dotenv
+pip install -r requirements.txt
 ```
 
-2. Fill the `.env` file in the project root:
-
+2. Configure `.env` in project root (example):
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 OLLAMA_MODEL=qwen2.5:7b
 OLLAMA_BASE_URL=http://localhost:11434
+
+# PostgreSQL (update as needed)
+POSTGRES_CONNECTION_STRING=postgresql://username:password@localhost:5432/your_database_name
 ```
 
-3. Make sure Ollama is available for fallback.
+3. Ensure PostgreSQL is running and reachable.
 
-If Ollama or the fallback model is not ready yet, run:
-- `synthethic_data_generator/fallback_model_download.ipynb`
+---
 
-This notebook installs Ollama on Windows if needed, starts the local Ollama service, and downloads the fallback model.
+## Start the System (Two Terminals)
 
-### Current Test Configuration
-
-The current test run in `main.py` is set to:
-- `TOTAL_BATCHES = 5`
-- `ROWS_PER_BATCH = 10`
-
-That means one run will attempt to generate 5 batch files with 10 rows each.
-
-### File To Run
-
-Run this file to generate the dataset:
-
+### Terminal 1: Start API service
 ```bash
-python synthethic_data_generator/main.py
+python -m dataset_generator.api
 ```
 
-Run it from the project root:
-
+### Terminal 2: Run pipeline
 ```bash
-cd DE-Project-Group1
-python synthethic_data_generator/main.py
+python pipeline.py
 ```
 
-### Output Locations
+---
 
-- CSV batch files are written to: `Data/`
-- Raw invalid outputs are written to: `synthethic_data_generator/raw_output/`
-- Run logs are written to: `.git/logs/synthetic_data_generator.log`
+## What Happens
 
-### Notes
+The pipeline will:
 
-- `main.py` clears previous batch outputs before each new run.
-- The prompt can be changed directly inside `synthethic_data_generator/main.py`.
-- If Gemini fails because of timeout, connection issue, or non-2xx response, the script tries Ollama automatically.
+1. Fetch data from the API.
+2. Save **raw data** in both:
+   - CSV
+   - Parquet
+3. Clean and validate the data.
+4. Save **processed data** in both:
+   - CSV
+   - Parquet
+5. Load all final records into a PostgreSQL table.
+
+---
+
+## Notes
+
+- Start the API first, then run the pipeline.
+- If Gemini fails, fallback to Ollama (if configured).
+- Check output folders and logs after each run.
