@@ -22,8 +22,8 @@ def run_pipeline(batch_id):
 
 
         # Step 2: Save raw data
-        write_csv(data, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.csv")
-        write_parquet(data, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.parquet")
+        write_csv(df, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.csv")
+        write_parquet(df, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.parquet")
         print(f"Batch {batch_id}: Raw data saved successfully.")
 
         # Step 3: Transform
