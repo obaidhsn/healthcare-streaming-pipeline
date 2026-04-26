@@ -3,3 +3,8 @@ psycopg2-binary
 python-dotenv
 google-generativeai
 great_expectations==0.18.8
+streamlit
+matplotlib
+fastapi
+uvicorn
+sqlalchemy
