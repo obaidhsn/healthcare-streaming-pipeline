@@ -14,6 +14,8 @@ class Config:
         "password": os.getenv("POSTGRES_PASSWORD")
     }
 
+    POSTGRESQL_URL = os.getenv('POSTGRES_CONNECTION_STRING')
+
     DATA_API_HOST = os.getenv("DATA_API_HOST", "localhost")
     DATA_API_PORT = int(os.getenv("DATA_API_PORT", 8000))
 
