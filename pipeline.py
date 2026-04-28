@@ -1,58 +1,152 @@
-import requests
-import pandas as pd
-from transformations.transformations import DataCleaner
-from validation.validation import DataValidator
-from storage.csv_handler import write_csv
-from storage.parquet_handler import write_parquet
-from storage.postgresql_handler import PostgreSQLHandler
-from config import Config
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from ingestion_from_mongo.fetch_mongo_data import MongoBatchReader
+from orchestrarion.prefect_flows import generate_data_flow, process_batch_flow
 
 
-def run_pipeline(batch_id):
+PROJECT_ROOT = Path(__file__).resolve().parent
+NUM_BATCHES_PER_CYCLE = 1
+GENERATION_INTERVAL_SECONDS = 10
+GENERATION_ERROR_WAIT_SECONDS = 30
+
+
+def generate_data(
+    num_batches=NUM_BATCHES_PER_CYCLE,
+    sleep_seconds=GENERATION_INTERVAL_SECONDS,
+    error_wait_seconds=GENERATION_ERROR_WAIT_SECONDS,
+):
+    while True:
+        try:
+            generate_data_flow(num_batches=num_batches)
+            print(f"Waiting {sleep_seconds} seconds before next data generation cycle.")
+            time.sleep(sleep_seconds)
+
+        except Exception as e:
+            print(f"Data Generation Error: {e}")
+            print(f"Waiting {error_wait_seconds} seconds before retrying data generation.")
+            time.sleep(error_wait_seconds)
+
+
+def validate_data():
     try:
-        # Step 1: Extract
-        response = requests.get(Config.DATA_API_URL, timeout=600)
-        response.raise_for_status()
-        data = response.json().get("data", [])
+        reader = MongoBatchReader()
 
-        batch_id = data['batch_id']
-
-        df = pd.DataFrame(data['records'])
-        print(f"Batch {batch_id}: Data extracted successfully.")
-
-
-        # Step 2: Save raw data
-        write_csv(df, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.csv")
-        write_parquet(df, Config.RAW_DATA_PATH, filename=f"{batch_id}_raw.parquet")
-        print(f"Batch {batch_id}: Raw data saved successfully.")
-
-        # Step 3: Transform
-        cleaner = DataCleaner()
-        df = cleaner.process(df)
-        print(f"Batch {batch_id}: Data transformed successfully.")
-
-        # Step 4: Validate
-        validator = DataValidator()
-        validation_results = validator.validate(df)
-        print(f"Batch {batch_id}: Data validation completed.")
-        print(validation_results)
-
-        # Step 5: Save Processed Data
-        write_csv(df, Config.PROCESSED_DATA_PATH, filename=f"{batch_id}_processed.csv")
-        write_parquet(df, Config.PROCESSED_DATA_PATH, filename=f"{batch_id}_processed.parquet")
-        print(f"Batch {batch_id}: Processed data saved successfully.")
-
-        # Step 6: Load to PostgreSQL
-        pg_handler = PostgreSQLHandler(Config.POSTGRES_CONNECTION_STRING)
-        pg_handler.insert_dataframe(df, table_name=f"healthcare_data")
+        for batch in reader.iterate_batches():
+            batch_id = batch["batch_id"]
+            print(f"Batch {batch_id}: Data fetched from MongoDB successfully.")
+            process_batch_flow(batch)
 
     except Exception as e:
-        print(f"Batch {batch_id}: Error in pipeline - {e}")
+        print(f"Validation Error: {e}")
+
+
+def run_analytics_dashboard():
+    try:
+        backend_process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "backend.backend:app",
+                "--reload",
+            ],
+            cwd=PROJECT_ROOT,
+        )
+
+        frontend_process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "streamlit",
+                "run",
+                "frontend/frontend.py",
+            ],
+            cwd=PROJECT_ROOT,
+        )
+
+        print("Backend and frontend started successfully.")
+        return backend_process, frontend_process
+
+    except Exception as e:
+        print(f"Dashboard Start Error: {e}")
+
+
+def run_data_generator_api():
+    try:
+        api_process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "dataset_generator.api:app",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "8001",
+                "--reload",
+            ],
+            cwd=PROJECT_ROOT,
+        )
+
+        print("Data generator API started successfully.")
+        return api_process
+
+    except Exception as e:
+        print(f"Data Generator API Start Error: {e}")
+
+
+def run_kafka_consumer():
+    try:
+        consumer_process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "kafka_layer.kafka_consumer_to_mongo",
+            ],
+            cwd=PROJECT_ROOT,
+        )
+
+        print("Kafka consumer started successfully.")
+        return consumer_process
+
+    except Exception as e:
+        print(f"Kafka Consumer Start Error: {e}")
 
 
 if __name__ == "__main__":
-    NUM_BATCHES = 2  
+    run_kafka_consumer()
+    time.sleep(3)
 
-    for i in range(1, NUM_BATCHES + 1):
-        batch_id = f"batch_{i}"
-        run_pipeline(batch_id)
+    run_data_generator_api()
+    time.sleep(3)
+
+    generation_thread = threading.Thread(
+        target=generate_data,
+        kwargs={
+            "num_batches": NUM_BATCHES_PER_CYCLE,
+            "sleep_seconds": GENERATION_INTERVAL_SECONDS,
+            "error_wait_seconds": GENERATION_ERROR_WAIT_SECONDS,
+        },
+        daemon=True,
+    )
+    validation_thread = threading.Thread(
+        target=validate_data,
+        daemon=True,
+    )
+    dashboard_thread = threading.Thread(
+        target=run_analytics_dashboard,
+        daemon=True,
+    )
+
+    dashboard_thread.start()
+    validation_thread.start()
+    generation_thread.start()
+
+    print("Full pipeline is running: Kafka ingestion, Mongo processing, and dashboard.")
+
+    while True:
+        time.sleep(1)

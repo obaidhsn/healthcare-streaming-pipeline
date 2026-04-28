@@ -1,4 +1,5 @@
 import json
+import random
 import requests
 import google.generativeai as genai
 from pathlib import Path
@@ -47,7 +48,15 @@ class DatasetGeneratorClient:
                     f"Ollama request failed: {ollama_error}"
                 ) from ollama_error
 
-        return self.extract_json_from_response(text)
+        data = self.extract_json_from_response(text)
+
+        batch_id = f"BATCH-{random.randint(100000, 999999)}"
+        data["batch_id"] = batch_id
+
+        for record in data.get("records", []):
+            record["batch_id"] = batch_id
+
+        return data
         
     def extract_json_from_response(self, response_text):
         if response_text.startswith("```"):
