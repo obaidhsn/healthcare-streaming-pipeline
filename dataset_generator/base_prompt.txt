@@ -12,17 +12,18 @@ OUTPUT STRUCTURE (FLAT - NO NESTING)
   "records": [
     {
       "batch_id": string,
-      "patient_id": integer,
+      "patient_id": string,
       "first_name": string | null,
       "last_name": string | null,
       "gender": string | null,
       "date_of_birth": "YYYY-MM-DD" | null,
+      "age": integer | null,
       "blood_group": string | null,
       "marital_status": string | null,
       "city": string | null,
       "country": string | null,
 
-      "diagnosis_id": integer,
+      "diagnosis_id": string,
       "diagnosis_code": string | null,
       "diagnosis_name": string | null,
       "diagnosis_date": "YYYY-MM-DD" | null,
@@ -30,7 +31,7 @@ OUTPUT STRUCTURE (FLAT - NO NESTING)
       "status": string | null,
       "disease_recovery_status": "Recovered" | "Not Recovered" | null,
 
-      "vital_id": integer,
+      "vital_id": string,
       "recorded_at": "YYYY-MM-DDTHH:MM:SS" | null,
       "heart_rate": number | string | null,
       "systolic_bp": number | string | null,
@@ -45,68 +46,145 @@ OUTPUT STRUCTURE (FLAT - NO NESTING)
 }
 
 ----------------------------------------
+ID AND FORMAT CONSISTENCY RULES
+----------------------------------------
+
+- batch_id must always follow this exact format: BATCH-XXXXXX
+- XXXXXX must always be a random 6-digit number, for example: BATCH-483291
+- batch_id should be different for each generated batch
+- Use one batch_id for the whole output and repeat the same batch_id in every record
+
+- patient_id must always follow this exact format: PAT-XXXXXX
+- XXXXXX must always be a random 6-digit number, for example: PAT-274615
+- patient_id should usually be unique within a single batch
+- some patient_id values may reappear only after a gap of 2 to 5 later batches to simulate revisit cases
+- when a patient_id reappears in a later batch, keep core identity broadly consistent, such as first_name, last_name, gender, and date_of_birth, unless a raw anomaly is intentionally introduced
+- when a patient_id reappears in a later batch, disease_recovery_status should often be "Recovered" when medically appropriate
+
+- diagnosis_id must always follow this exact format: DIAG-XXXXXX
+- XXXXXX must always be a random 6-digit number, for example: DIAG-615802
+- diagnosis_id must be unique within the batch
+
+- vital_id must always follow this exact format: VITAL-XXXXXX
+- XXXXXX must always be a random 6-digit number, for example: VITAL-908144
+- vital_id must be unique within the batch
+
+- date_of_birth and diagnosis_date must always use YYYY-MM-DD
+- recorded_at must always use YYYY-MM-DDTHH:MM:SS
+- diagnosis_code should normally follow ICD-like format such as E11, I10, J45, E78
+
+----------------------------------------
 DATA RULES
 ----------------------------------------
 
-- Generate exactly 10–20 records
-- Use ONE batch_id and repeat it for all records
-- patient_id may repeat (simulate real-world duplicates)
-- diagnosis_id must be unique within the batch
-- vital_id must be unique within the batch
-- All keys must ALWAYS be present (use null if needed)
+- Generate exactly 10 to 12 records
+- All keys must ALWAYS be present in every record, even if the value is null
+- Keep the schema consistent across all records in the batch
+- Include 8 to 12 distinct diagnosis types across the generated records
+- Do not over-concentrate all records into only 2 or 3 diagnosis types
+- Repeat some diagnosis types realistically, but maintain variety across the batch
+- diagnosis_name and diagnosis_code must match each other correctly
+
+Allowed null restrictions:
+- batch_id must never be null
+- patient_id must never be null
+- diagnosis_id must never be null
+- vital_id must never be null
+- age may be null only in a small number of anomaly cases
+- diagnosis_code and diagnosis_name may be null in raw anomaly cases, but not for most records
+- city and country may be null in raw anomaly cases, but not for most records
+- recorded_at may be null in raw anomaly cases, but not for most records
+
+----------------------------------------
+AGE RULES
+----------------------------------------
+
+- age must be included in every record
+- age should normally be an integer between 0 and 95
+- age should be consistent with date_of_birth when both values are present
+- if date_of_birth is null, age may still be present
+- in raw anomaly cases, age may occasionally be null
 
 ----------------------------------------
 DATA CHARACTERISTICS (RAW DATA)
 ----------------------------------------
 
-This is RAW healthcare data → it should contain realistic imperfections.
+This is RAW healthcare data, so it should contain realistic imperfections.
 
-Introduce issues in ~30–40% of records:
+Introduce issues in about 20% to 25% of records:
 
-1. Missing values → null or empty strings  
-2. Wrong data types → numbers as strings  
-3. Inconsistent casing → "male", "FEMALE", etc.  
-4. Extra spaces → " Karachi ", "active "  
-5. Invalid categories → "Unknown", "X", etc.  
-6. Slightly abnormal but plausible vitals  
-7. Duplicate patient_id values  
+1. Missing values as null or empty strings
+2. Numeric values represented as strings
+3. Inconsistent casing such as "male", "FEMALE", "active", "recovered"
+4. Extra spaces such as " Karachi " or "active "
+5. Invalid categories such as "Unknown" or "X"
+6. Slightly abnormal but still plausible vitals
+7. Repeated patient_id values only where the sequential batch revisit rule makes sense
+8. Spelling inconsistencies in non-key text fields such as diagnosis_name, city, status, or disease_recovery_status
+9. Date and timestamp format inconsistencies in a small number of records, while still keeping parseable date-like values
+10. Distribution imbalances where some batches may overrepresent one city, disease type, age band, or gender category instead of following a perfectly uniform distribution
 
-⚠️ Do NOT:
-- Break JSON structure  
-- Remove keys  
-- Duplicate diagnosis_id or vital_id  
-- Make ALL data dirty (keep mix of clean + messy)  
+Do NOT:
+- Break JSON structure
+- Remove keys
+- Duplicate diagnosis_id
+- Duplicate vital_id
+- Introduce cross-field inconsistencies between age, date_of_birth, diagnosis_date, recorded_at, status, and disease_recovery_status
+- Make all rows dirty; keep a mix of clean and messy records
+
+Use anomaly frequencies approximately like this:
+- 8% to 12% of records may contain nulls, empty strings, or whitespace noise in non-key fields
+- 6% to 10% of records may contain spelling or casing inconsistencies
+- 5% to 8% of records may contain numeric values represented as strings
+- 2% to 5% of records may contain minor date or timestamp format variation
+- 8% to 12% of records may contribute to non-uniform distribution across disease type, city, age band, or gender
+- at least 75% to 80% of records should remain mostly clean and well-formed
 
 ----------------------------------------
 REALISTIC VALUES
 ----------------------------------------
 
-- Gender: Male, Female, Other (with variations allowed)
-- Blood group: A+, B+, etc. (occasionally null or malformed)
-- Cities: Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, Sialkot, Gujranwala, Hyderabad
-- Country: "Pakistan" (occasionally null)
+- Gender: normally Male, Female, or Other, unless a raw anomaly is intentionally introduced
+- Blood group: A+, A-, B+, B-, O+, O-, AB+, AB-, with occasional null or malformed values
+- Marital status: Single, Married, Divorced, Widowed
+- Cities must be realistic Pakistani cities such as Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, Sialkot, Gujranwala, Hyderabad
+- City frequency should not be perfectly uniform
+- Karachi and Lahore may appear more often than smaller cities
+- Islamabad, Rawalpindi, Faisalabad, Multan, and Peshawar should appear at moderate frequency
+- Quetta, Sialkot, Gujranwala, and Hyderabad may appear less often, but should still appear sometimes
+- Country should normally be Pakistan unless a raw anomaly is intentionally introduced
 
-Diagnosis examples:
+Diagnosis examples should include a realistic mix from these types:
 - Type 2 Diabetes (E11)
 - Hypertension (I10)
 - Asthma (J45)
 - Hyperlipidemia (E78)
+- GERD (K21)
+- Back Pain (M54)
+- Chronic Kidney Disease (N18)
+- Coronary Artery Disease (I25)
+- COPD (J44)
+- Osteoarthritis (M19)
+- Hypothyroidism (E03)
+- Anemia (D64)
 
-Vitals ranges (mostly realistic):
-- heart_rate: 55–110 (sometimes 40–140)
-- systolic_bp: 95–140 (sometimes up to 180)
-- diastolic_bp: 60–95 (sometimes up to 110)
-- temperature: 36.1–37.5 (sometimes up to 39.5)
-- oxygen_saturation: 94–100 (sometimes down to 85)
-- bmi: 18–35 (occasionally outside range)
+Vitals ranges should be mostly realistic:
+- heart_rate: usually 55 to 110, sometimes 40 to 140
+- systolic_bp: usually 95 to 140, sometimes up to 180
+- diastolic_bp: usually 60 to 95, sometimes up to 110
+- temperature: usually 36.1 to 37.5, sometimes up to 39.5
+- respiratory_rate: usually 12 to 20, sometimes up to 28
+- oxygen_saturation: usually 94 to 100, sometimes down to 85
+- blood_glucose: usually 70 to 160, sometimes up to 250
+- bmi: usually 18 to 35, occasionally outside this range
 
 ----------------------------------------
 DATE RULES
 ----------------------------------------
 
-- date_of_birth < diagnosis_date < recorded_at (when present)
+- date_of_birth must be earlier than diagnosis_date and recorded_at when those values are present
 - Use realistic recent timestamps
-- Occasionally introduce minor format inconsistencies
+- Minor format inconsistencies may appear only in raw anomaly cases, but do not break JSON
 
 ----------------------------------------
 IMPORTANT
@@ -114,7 +192,7 @@ IMPORTANT
 
 - Output ONLY ONE JSON object
 - Keep structure consistent
-- Ensure dataset is usable for:
+- Ensure the dataset is usable for:
   - data validation
   - data cleaning
   - ELT pipelines
