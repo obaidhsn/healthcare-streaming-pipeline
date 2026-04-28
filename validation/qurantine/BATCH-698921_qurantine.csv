@@ -1,0 +1,1 @@
+batch_id,patient_id,first_name,last_name,gender,date_of_birth,age,blood_group,marital_status,city,country,diagnosis_id,diagnosis_code,diagnosis_name,diagnosis_date,severity,status,disease_recovery_status,vital_id,recorded_at,heart_rate,systolic_bp,diastolic_bp,temperature,respiratory_rate,oxygen_saturation,blood_glucose,bmi

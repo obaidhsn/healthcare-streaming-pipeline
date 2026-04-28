@@ -1,35 +1,33 @@
 from fastapi import FastAPI
+
 from .dataset_generator_client import DatasetGeneratorClient
-from config import Config
+from kafka_layer.kafka_producer import KafkaBatchProducer
 
 app = FastAPI()
 
 dataset_generator_client = DatasetGeneratorClient()
+kafka_batch_producer = KafkaBatchProducer()
+
 
 @app.get("/")
 def read_root():
     return {"message": "Welcome to the Healthcare Data Generator API"}
 
+
 @app.get("/data")
 def get_data():
-    """
-    Endpoint to fetch generated data.
-
-    Returns:
-        dict: A dictionary containing the status and the generated data or an error message.
-    """
     try:
         data = dataset_generator_client.generate_healthcare_data()
+        kafka_batch_producer.publish_batch(data)
+
         return {
             "status": "success",
+            "message": "Data generated and published to Kafka successfully",
             "data": data
         }
+
     except Exception as e:
         return {
             "status": "error",
             "message": str(e)
         }
-    
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
