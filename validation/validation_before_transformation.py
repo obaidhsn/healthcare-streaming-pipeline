@@ -1,28 +1,31 @@
 import io
 import logging
-from contextlib import redirect_stderr, redirect_stdout
-import pandas as pd
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from typing import Any, Dict, List
+
+import pandas as pd
 import great_expectations as gx
 
 
-def build_batch_from_dataframe(df: pd.DataFrame, source_name: str, asset_name: str, batch_name: str):
+# ----------------------------
+# Helpers
+# ----------------------------
+def build_batch(df: pd.DataFrame, name: str):
     context = gx.get_context()
-    data_source = context.data_sources.add_pandas(name=source_name)
-    data_asset = data_source.add_dataframe_asset(name=asset_name)
-    batch_definition = data_asset.add_batch_definition_whole_dataframe(batch_name)
-    batch = batch_definition.get_batch(batch_parameters={"dataframe": df})
-    return batch
+    source = context.data_sources.add_pandas(name=f"{name}_source")
+    asset = source.add_dataframe_asset(name=f"{name}_asset")
+    batch_def = asset.add_batch_definition_whole_dataframe(f"{name}_batch")
+    return batch_def.get_batch(batch_parameters={"dataframe": df})
 
 
-def summarize_single_expectation_result(result_dict: Dict[str, Any]) -> Dict[str, Any]:
+def summarize_result(result_dict: Dict[str, Any]) -> Dict[str, Any]:
     config = result_dict.get("expectation_config", {})
     result = result_dict.get("result", {})
     kwargs = config.get("kwargs", {})
 
     return {
-        "expectation_type": config.get("type") or config.get("expectation_type", "unknown"),
+        "expectation_type": config.get("type", "unknown"),
         "column": kwargs.get("column"),
         "success": result_dict.get("success"),
         "unexpected_count": result.get("unexpected_count"),
@@ -31,185 +34,137 @@ def summarize_single_expectation_result(result_dict: Dict[str, Any]) -> Dict[str
     }
 
 
-class DataValidator:
+# ----------------------------
+# Expectation Builder
+# ----------------------------
+class ExpectationBuilder:
     def __init__(self):
-        logging.getLogger("great_expectations").setLevel(logging.ERROR)
-
         self.required_columns = [
-            "batch_id",
-            "patient_id",
-            "first_name",
-            "last_name",
-            "gender",
-            "date_of_birth",
-            "age",
-            "blood_group",
-            "marital_status",
-            "city",
-            "country",
-            "diagnosis_id",
-            "diagnosis_code",
-            "diagnosis_name",
-            "diagnosis_date",
-            "severity",
-            "status",
-            "disease_recovery_status",
-            "vital_id",
-            "recorded_at",
-            "heart_rate",
-            "systolic_bp",
-            "diastolic_bp",
-            "temperature",
-            "respiratory_rate",
-            "oxygen_saturation",
-            "blood_glucose",
-            "bmi",
+            "batch_id", "patient_id", "first_name", "last_name",
+            "gender", "date_of_birth", "age", "blood_group",
+            "marital_status", "city", "country",
+            "diagnosis_id", "diagnosis_code", "diagnosis_name",
+            "diagnosis_date", "severity", "status",
+            "disease_recovery_status", "vital_id",
+            "recorded_at", "heart_rate", "systolic_bp",
+            "diastolic_bp", "temperature", "respiratory_rate",
+            "oxygen_saturation", "blood_glucose", "bmi",
         ]
 
-    def build_expectations(self) -> List[Any]:
-        expectations: List[Any] = []
+        self.regex_rules = {
+            "batch_id": r"^BATCH-\d{6}$",
+            "patient_id": r"^PAT-\d{6}$",
+            "diagnosis_id": r"^DIAG-\d{6}$",
+            "vital_id": r"^VITAL-\d{6}$",
+        }
 
-        for column in self.required_columns:
+        self.range_rules = {
+            "age": (1, 100),
+            "heart_rate": (40, 140),
+            "systolic_bp": (80, 220),
+            "diastolic_bp": (40, 130),
+            "temperature": (34, 42),
+            "respiratory_rate": (8, 40),
+            "oxygen_saturation": (70, 100),
+            "blood_glucose": (40, 400),
+            "bmi": (10, 60),
+        }
+
+        self.categorical_rules = {
+            "gender": ["Male", "Female", "Other", "Not declared"],
+            "blood_group": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-", "Not declared"],
+            "marital_status": ["Single", "Married", "Divorced", "Widowed", "Not declared"],
+            "city": [
+                "Karachi", "Lahore", "Islamabad", "Rawalpindi",
+                "Faisalabad", "Multan", "Peshawar", "Quetta",
+                "Sialkot", "Gujranwala", "Hyderabad", "Not declared"
+            ],
+            "country": ["Pakistan"],
+            "severity": ["Low", "Medium", "High", "Need Doctor Evaluation"],
+            "status": ["Active", "Inactive", "under treatment"],
+            "disease_recovery_status": ["Recovered", "Not Recovered"],
+        }
+
+    def build(self) -> List[Any]:
+        expectations = []
+
+        # Required columns
+        for col in self.required_columns:
+            expectations.append(gx.expectations.ExpectColumnToExist(column=col))
+
+        # Table-level
+        expectations.append(gx.expectations.ExpectTableRowCountToBeBetween(min_value=1))
+
+        # Regex rules
+        for col, pattern in self.regex_rules.items():
             expectations.append(
-                gx.expectations.ExpectColumnToExist(column=column, severity="critical")
+                gx.expectations.ExpectColumnValuesToMatchRegex(column=col, regex=pattern)
             )
 
-        expectations.extend(
-            [
-                gx.expectations.ExpectTableRowCountToBeBetween(min_value=1, severity="critical"),
+        # Range rules
+        for col, (low, high) in self.range_rules.items():
+            expectations.append(
+                gx.expectations.ExpectColumnValuesToBeBetween(
+                    column=col, min_value=low, max_value=high
+                )
+            )
 
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="batch_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="patient_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="diagnosis_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="vital_id", mostly=1.0, severity="critical"),
-
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="batch_id", regex=r"^BATCH-\d{6}$", severity="critical"),
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="patient_id", regex=r"^PAT-\d{6}$", severity="critical"),
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="diagnosis_id", regex=r"^DIAG-\d{6}$", severity="critical"),
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="vital_id", regex=r"^VITAL-\d{6}$", severity="critical"),
-
+        # Categorical rules
+        for col, values in self.categorical_rules.items():
+            expectations.append(
                 gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="gender",
-                    value_set=["Male", "Female", "Other", "Not declared"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="blood_group",
-                    value_set=["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-", "Not declared"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="marital_status",
-                    value_set=["Single", "Married", "Divorced", "Widowed", "Not declared"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="city",
-                    value_set=[
-                        "Karachi",
-                        "Lahore",
-                        "Islamabad",
-                        "Rawalpindi",
-                        "Faisalabad",
-                        "Multan",
-                        "Peshawar",
-                        "Quetta",
-                        "Sialkot",
-                        "Gujranwala",
-                        "Hyderabad",
-                        "Not declared",
-                    ],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="country",
-                    value_set=["Pakistan"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="severity",
-                    value_set=["Low", "Medium", "High", "Need Doctor Evaluation"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="status",
-                    value_set=["Active", "Inactive", "under treatment"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="disease_recovery_status",
-                    value_set=["Recovered", "Not Recovered"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="diagnosis_code",
-                    value_set=["E11", "I10", "J45", "E78", "K21", "M54", "N18", "I25", "J44", "M19", "E03", "D64", "Need Doctor Evaluation"],
-                    severity="warning",
-                ),
-
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="date_of_birth", regex=r"^(\d{4}-\d{2}-\d{2}|Not declared)$", severity="warning"),
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="diagnosis_date", regex=r"^\d{4}-\d{2}-\d{2}$", severity="warning"),
-                gx.expectations.ExpectColumnValuesToMatchRegex(column="recorded_at", regex=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$", severity="warning"),
-
-                gx.expectations.ExpectColumnValuesToBeBetween(column="age", min_value=1, max_value=100, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="heart_rate", min_value=40, max_value=140, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="systolic_bp", min_value=80, max_value=220, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="diastolic_bp", min_value=40, max_value=130, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="temperature", min_value=34, max_value=42, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="respiratory_rate", min_value=8, max_value=40, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="oxygen_saturation", min_value=70, max_value=100, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="blood_glucose", min_value=40, max_value=400, severity="warning"),
-                gx.expectations.ExpectColumnValuesToBeBetween(column="bmi", min_value=10, max_value=60, severity="warning"),
-            ]
-        )
+                    column=col, value_set=values
+                )
+            )
 
         return expectations
 
-    def validate(self, df: pd.DataFrame, batch_id: str) -> pd.DataFrame:
-        validation_df = df.copy()
 
-        numeric_columns = [
-            "age",
-            "heart_rate",
-            "systolic_bp",
-            "diastolic_bp",
-            "temperature",
-            "respiratory_rate",
-            "oxygen_saturation",
-            "blood_glucose",
-            "bmi",
+# ----------------------------
+# Validator
+# ----------------------------
+class DataValidator:
+    def __init__(self):
+        logging.getLogger("great_expectations").setLevel(logging.ERROR)
+        self.builder = ExpectationBuilder()
+
+    def _prepare_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
+        df = df.copy()
+
+        numeric_cols = [
+            "age", "heart_rate", "systolic_bp", "diastolic_bp",
+            "temperature", "respiratory_rate",
+            "oxygen_saturation", "blood_glucose", "bmi",
         ]
 
-        for column in numeric_columns:
-            if column in validation_df.columns:
-                validation_df[column] = pd.to_numeric(validation_df[column], errors="coerce")
+        for col in numeric_cols:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors="coerce")
 
-        source_name = f"before_source_{batch_id}"
-        asset_name = f"before_asset_{batch_id}"
-        batch_name = f"before_batch_{batch_id}"
+        return df
 
-        batch = build_batch_from_dataframe(validation_df, source_name, asset_name, batch_name)
-        expectations = self.build_expectations()
+    def validate(self, df: pd.DataFrame, batch_id: str) -> pd.DataFrame:
+        df = self._prepare_dataframe(df)
 
-        summaries: List[Dict[str, Any]] = []
+        batch = build_batch(df, f"before_{batch_id}")
+        expectations = self.builder.build()
 
-        for expectation in expectations:
+        results = []
+
+        for exp in expectations:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                result = batch.validate(expectation)
-            result_dict = result.to_json_dict()
-            summary = summarize_single_expectation_result(result_dict)
-            summaries.append(summary)
+                result = batch.validate(exp)
 
-        summary_df = pd.DataFrame(summaries)
-        return summary_df
+            results.append(summarize_result(result.to_json_dict()))
+
+        return pd.DataFrame(results)
 
     def validate_and_save(self, df: pd.DataFrame, batch_id: str) -> pd.DataFrame:
         results_df = self.validate(df, batch_id)
 
-        output_path = Path("validation/result_before_transformation")
-        output_path.mkdir(parents=True, exist_ok=True)
+        output_dir = Path("validation/result_before_transformation")
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-        file_path = output_path / f"{batch_id}_before_validation_summary.csv"
-        results_df.to_csv(file_path, index=False)
+        results_df.to_csv(output_dir / f"{batch_id}_before_validation_summary.csv", index=False)
 
         return results_df

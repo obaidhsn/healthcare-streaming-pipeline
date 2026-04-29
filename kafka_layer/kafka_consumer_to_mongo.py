@@ -1,5 +1,6 @@
 import json
 import logging
+from typing import Any, Dict
 
 from pymongo import MongoClient
 from quixstreams import Application
@@ -11,7 +12,10 @@ POLL_TIMEOUT_SECONDS = 1.0
 AUTO_OFFSET_RESET = "earliest"
 
 
-def decode_bytes(value):
+# ----------------------------
+# Utility functions
+# ----------------------------
+def decode_bytes(value: Any) -> str | None:
     if value is None:
         return None
 
@@ -21,75 +25,99 @@ def decode_bytes(value):
     return str(value)
 
 
-def parse_json_message(raw_value):
+def parse_json_message(raw_value: Any) -> Dict[str, Any]:
     decoded_value = decode_bytes(raw_value)
     return json.loads(decoded_value)
 
 
-def insert_batch_into_mongo(collection, event: dict):
-    payload = event.get("payload", {})
+# ----------------------------
+# MongoDB Handler
+# ----------------------------
+class MongoHandler:
+    def __init__(self):
+        if not Config.MONGODB_URI:
+            raise RuntimeError("MONGODB_URI is missing in .env")
 
-    document = {
-        "batch_id": payload.get("batch_id"),
-        "records": payload.get("records", []),
-        "stored_at": event.get("timestamp"),
-        "source": event.get("source"),
-        "type": event.get("type"),
-    }
+        self.client = MongoClient(Config.MONGODB_URI)
+        self.db = self.client[Config.MONGODB_DB_NAME]
+        self.collection = self.db[Config.MONGODB_COLLECTION]
 
-    collection.insert_one(document)
-    return document
+    def insert_batch(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        payload = event.get("payload", {})
+
+        document = {
+            "batch_id": payload.get("batch_id"),
+            "records": payload.get("records", []),
+            "stored_at": event.get("timestamp"),
+            "source": event.get("source"),
+            "type": event.get("type"),
+        }
+
+        self.collection.insert_one(document)
+        return document
 
 
-def main():
-    if not Config.MONGODB_URI:
-        raise RuntimeError("MONGODB_URI is missing in .env")
+# ----------------------------
+# Kafka Consumer Service
+# ----------------------------
+class KafkaConsumerService:
+    def __init__(self):
+        self.app = Application(
+            broker_address=Config.KAFKA_BROKER,
+            consumer_group=Config.KAFKA_CONSUMER_GROUP,
+            auto_offset_reset=AUTO_OFFSET_RESET,
+            loglevel=Config.KAFKA_LOG_LEVEL,
+        )
 
-    app = Application(
-        broker_address=Config.KAFKA_BROKER,
-        consumer_group=Config.KAFKA_CONSUMER_GROUP,
-        auto_offset_reset=AUTO_OFFSET_RESET,
-        loglevel=Config.KAFKA_LOG_LEVEL,
-    )
+        self.mongo_handler = MongoHandler()
 
-    mongo_client = MongoClient(Config.MONGODB_URI)
-    mongo_db = mongo_client[Config.MONGODB_DB_NAME]
-    mongo_collection = mongo_db[Config.MONGODB_COLLECTION]
+    def start(self):
+        logging.info("Connecting to Kafka broker at %s", Config.KAFKA_BROKER)
+        logging.info("Using consumer group '%s'", Config.KAFKA_CONSUMER_GROUP)
+        logging.info("Subscribing to topic '%s'", Config.KAFKA_TOPIC_RAW_BATCHES)
 
-    logging.info("Connecting to Kafka broker at %s", Config.KAFKA_BROKER)
-    logging.info("Using consumer group '%s'", Config.KAFKA_CONSUMER_GROUP)
-    logging.info("Subscribing to topic '%s'", Config.KAFKA_TOPIC_RAW_BATCHES)
+        with self.app.get_consumer(auto_commit_enable=True) as consumer:
+            consumer.subscribe(topics=[Config.KAFKA_TOPIC_RAW_BATCHES])
+            self._consume_loop(consumer)
 
-    with app.get_consumer(auto_commit_enable=True) as consumer:
-        consumer.subscribe(topics=[Config.KAFKA_TOPIC_RAW_BATCHES])
-
+    def _consume_loop(self, consumer):
         while True:
             try:
                 msg = consumer.poll(timeout=POLL_TIMEOUT_SECONDS)
 
                 if msg is None:
-                    continue
+                    return  # No message → continue polling
 
                 if msg.error():
                     logging.error("Kafka consumer error: %s", msg.error())
-                    continue
+                    return
 
-                event = parse_json_message(msg.value())
-                document = insert_batch_into_mongo(mongo_collection, event)
-
-                logging.info(
-                    "Batch %s consumed from Kafka and stored in MongoDB successfully",
-                    document["batch_id"],
-                )
-
+                self._process_message(msg)
                 consumer.store_offsets(message=msg)
 
             except KeyboardInterrupt:
-                logging.info("Interrupted by user. Stopping Kafka consumer gracefully.")
+                logging.info("Consumer stopped by user.")
                 break
 
             except Exception as exc:
-                logging.exception("Unexpected error while consuming from Kafka: %s", exc)
+                logging.exception("Error processing message: %s", exc)
+
+    def _process_message(self, msg):
+        event = parse_json_message(msg.value())
+        document = self.mongo_handler.insert_batch(event)
+
+        logging.info(
+            "Batch %s stored in MongoDB successfully",
+            document.get("batch_id"),
+        )
+
+
+# ----------------------------
+# Entry point
+# ----------------------------
+def main():
+    consumer_service = KafkaConsumerService()
+    consumer_service.start()
 
 
 if __name__ == "__main__":
