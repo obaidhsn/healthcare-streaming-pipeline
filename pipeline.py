@@ -2,151 +2,169 @@ import subprocess
 import sys
 import threading
 import time
+import logging
 from pathlib import Path
+from typing import Optional, Tuple
 
 from ingestion_from_mongo.fetch_mongo_data import MongoBatchReader
 from orchestrarion.prefect_flows import generate_data_flow, process_batch_flow
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+
 NUM_BATCHES_PER_CYCLE = 1
 GENERATION_INTERVAL_SECONDS = 10
 GENERATION_ERROR_WAIT_SECONDS = 30
 
 
-def generate_data(
-    num_batches=NUM_BATCHES_PER_CYCLE,
-    sleep_seconds=GENERATION_INTERVAL_SECONDS,
-    error_wait_seconds=GENERATION_ERROR_WAIT_SECONDS,
-):
+# ----------------------------
+# Logging setup
+# ----------------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+)
+
+
+# ----------------------------
+# Process Manager
+# ----------------------------
+class ProcessManager:
+    def __init__(self):
+        self.processes = []
+
+    def start_process(self, command: list, name: str) -> Optional[subprocess.Popen]:
+        try:
+            process = subprocess.Popen(command, cwd=PROJECT_ROOT)
+            self.processes.append(process)
+            logging.info("%s started successfully.", name)
+            return process
+        except Exception as exc:
+            logging.exception("Failed to start %s: %s", name, exc)
+            return None
+
+    def stop_all(self):
+        for process in self.processes:
+            process.terminate()
+        logging.info("All subprocesses terminated.")
+
+
+# ----------------------------
+# Pipeline Tasks
+# ----------------------------
+def generate_data_loop():
     while True:
         try:
-            generate_data_flow(num_batches=num_batches)
-            print(f"Waiting {sleep_seconds} seconds before next data generation cycle.")
-            time.sleep(sleep_seconds)
+            generate_data_flow(num_batches=NUM_BATCHES_PER_CYCLE)
+            logging.info("Next generation cycle in %s seconds.", GENERATION_INTERVAL_SECONDS)
+            time.sleep(GENERATION_INTERVAL_SECONDS)
 
-        except Exception as e:
-            print(f"Data Generation Error: {e}")
-            print(f"Waiting {error_wait_seconds} seconds before retrying data generation.")
-            time.sleep(error_wait_seconds)
+        except Exception as exc:
+            logging.exception("Data generation failed: %s", exc)
+            time.sleep(GENERATION_ERROR_WAIT_SECONDS)
 
 
-def validate_data():
+def validate_data_loop():
+    reader = MongoBatchReader()
+
+    while True:
+        try:
+            for batch in reader.iterate_batches():
+                batch_id = batch["batch_id"]
+                logging.info("Processing batch %s from MongoDB", batch_id)
+                process_batch_flow(batch)
+
+        except Exception as exc:
+            logging.exception("Validation loop error: %s", exc)
+            time.sleep(5)
+
+
+# ----------------------------
+# Service Starters
+# ----------------------------
+def start_kafka_consumer(pm: ProcessManager):
+    return pm.start_process(
+        [sys.executable, "-m", "kafka_layer.kafka_consumer_to_mongo"],
+        "Kafka Consumer",
+    )
+
+
+def start_data_generator_api(pm: ProcessManager):
+    return pm.start_process(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "dataset_generator.api:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8001",
+            "--reload",
+        ],
+        "Data Generator API",
+    )
+
+
+def start_dashboard(pm: ProcessManager) -> Tuple[Optional[subprocess.Popen], Optional[subprocess.Popen]]:
+    backend = pm.start_process(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "backend.backend:app",
+            "--reload",
+        ],
+        "Backend API",
+    )
+
+    frontend = pm.start_process(
+        [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            "frontend/frontend.py",
+        ],
+        "Frontend Dashboard",
+    )
+
+    return backend, frontend
+
+
+# ----------------------------
+# Main Orchestrator
+# ----------------------------
+def main():
+    pm = ProcessManager()
+
+    # Start core services
+    start_kafka_consumer(pm)
+    time.sleep(3)
+
+    start_data_generator_api(pm)
+    time.sleep(3)
+
+    start_dashboard(pm)
+
+    # Start background workers
+    threads = [
+        threading.Thread(target=generate_data_loop, daemon=True),
+        threading.Thread(target=validate_data_loop, daemon=True),
+    ]
+
+    for t in threads:
+        t.start()
+
+    logging.info("Full pipeline running (Kafka → Mongo → Processing → Dashboard)")
+
     try:
-        reader = MongoBatchReader()
-
-        for batch in reader.iterate_batches():
-            batch_id = batch["batch_id"]
-            print(f"Batch {batch_id}: Data fetched from MongoDB successfully.")
-            process_batch_flow(batch)
-
-    except Exception as e:
-        print(f"Validation Error: {e}")
-
-
-def run_analytics_dashboard():
-    try:
-        backend_process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "backend.backend:app",
-                "--reload",
-            ],
-            cwd=PROJECT_ROOT,
-        )
-
-        frontend_process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "streamlit",
-                "run",
-                "frontend/frontend.py",
-            ],
-            cwd=PROJECT_ROOT,
-        )
-
-        print("Backend and frontend started successfully.")
-        return backend_process, frontend_process
-
-    except Exception as e:
-        print(f"Dashboard Start Error: {e}")
-
-
-def run_data_generator_api():
-    try:
-        api_process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "dataset_generator.api:app",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "8001",
-                "--reload",
-            ],
-            cwd=PROJECT_ROOT,
-        )
-
-        print("Data generator API started successfully.")
-        return api_process
-
-    except Exception as e:
-        print(f"Data Generator API Start Error: {e}")
-
-
-def run_kafka_consumer():
-    try:
-        consumer_process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "kafka_layer.kafka_consumer_to_mongo",
-            ],
-            cwd=PROJECT_ROOT,
-        )
-
-        print("Kafka consumer started successfully.")
-        return consumer_process
-
-    except Exception as e:
-        print(f"Kafka Consumer Start Error: {e}")
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        logging.info("Shutting down pipeline...")
+        pm.stop_all()
 
 
 if __name__ == "__main__":
-    run_kafka_consumer()
-    time.sleep(3)
-
-    run_data_generator_api()
-    time.sleep(3)
-
-    generation_thread = threading.Thread(
-        target=generate_data,
-        kwargs={
-            "num_batches": NUM_BATCHES_PER_CYCLE,
-            "sleep_seconds": GENERATION_INTERVAL_SECONDS,
-            "error_wait_seconds": GENERATION_ERROR_WAIT_SECONDS,
-        },
-        daemon=True,
-    )
-    validation_thread = threading.Thread(
-        target=validate_data,
-        daemon=True,
-    )
-    dashboard_thread = threading.Thread(
-        target=run_analytics_dashboard,
-        daemon=True,
-    )
-
-    dashboard_thread.start()
-    validation_thread.start()
-    generation_thread.start()
-
-    print("Full pipeline is running: Kafka ingestion, Mongo processing, and dashboard.")
-
-    while True:
-        time.sleep(1)
+    main()

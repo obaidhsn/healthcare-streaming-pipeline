@@ -2,141 +2,142 @@ import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+from typing import List, Dict, Any
 
 
 BACKEND_URL = "http://127.0.0.1:8000/analytics"
-FRONTEND_REFRESH_SECONDS = 300
+REFRESH_SECONDS = 300
 
 
-def fetch_analytics():
-    response = requests.get(BACKEND_URL, timeout=120)
-    response.raise_for_status()
-    return response.json()
+# ----------------------------
+# Data Layer
+# ----------------------------
+class AnalyticsClient:
+    @staticmethod
+    def fetch() -> Dict[str, Any]:
+        response = requests.get(BACKEND_URL, timeout=120)
+        response.raise_for_status()
+        return response.json()
 
 
-def show_bar_chart(title: str, data: list):
-    st.subheader(title)
+# ----------------------------
+# UI Helpers
+# ----------------------------
+class UI:
+    @staticmethod
+    def section(title: str):
+        st.header(title)
 
-    if not data:
-        st.write("No data available.")
-        return
+    @staticmethod
+    def metric_row(metrics: List[Dict[str, Any]]):
+        cols = st.columns(len(metrics))
+        for col, metric in zip(cols, metrics):
+            col.metric(metric["label"], metric["value"])
 
-    df = pd.DataFrame(data)
-    st.bar_chart(df.set_index("label"))
-    st.dataframe(df, width="stretch")
+    @staticmethod
+    def chart(title: str, data: List[Dict], chart_type="bar"):
+        st.subheader(title)
 
+        if not data:
+            st.write("No data available.")
+            return
 
-def show_grouped_table(title: str, data: list):
-    st.subheader(title)
+        df = pd.DataFrame(data)
 
-    if not data:
-        st.write("No data available.")
-        return
+        if chart_type == "bar":
+            st.bar_chart(df.set_index(df.columns[0]))
+        elif chart_type == "line":
+            st.line_chart(df.set_index(df.columns[0]))
+        else:
+            st.dataframe(df, width="stretch")
 
-    df = pd.DataFrame(data)
-    st.dataframe(df, width="stretch")
-
-
-def show_line_chart(title: str, data: list):
-    st.subheader(title)
-
-    if not data:
-        st.write("No data available.")
-        return
-
-    df = pd.DataFrame(data)
-    st.line_chart(df.set_index("label"))
-    st.dataframe(df, width="stretch")
+        st.dataframe(df, width="stretch")
 
 
+# ----------------------------
+# Auto Refresh
+# ----------------------------
+def auto_refresh():
+    components.html(
+        f"""
+        <script>
+            setTimeout(function() {{
+                window.parent.location.reload();
+            }}, {REFRESH_SECONDS * 1000});
+        </script>
+        """,
+        height=0,
+    )
+
+
+# ----------------------------
+# Page Config
+# ----------------------------
 st.set_page_config(page_title="Healthcare Analytics Dashboard", layout="wide")
 st.title("Healthcare Analytics Dashboard")
 
-components.html(
-    f"""
-    <script>
-        setTimeout(function() {{
-            window.parent.location.reload();
-        }}, {FRONTEND_REFRESH_SECONDS * 1000});
-    </script>
-    """,
-    height=0,
-)
+auto_refresh()
 
-if st.button("Refresh Analytics"):
+if st.button("Refresh"):
     st.rerun()
 
+
+# ----------------------------
+# Main App
+# ----------------------------
 try:
-    analytics = fetch_analytics()
+    analytics = AnalyticsClient.fetch()
 
     st.caption(f"Fetched at: {analytics['fetched_at']}")
     st.caption(f"Source table: {analytics['table_name']}")
 
+    # ---------------- SUMMARY ----------------
     summary = analytics["summary_metrics"]
-    col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric("Total Records", summary["total_records"])
-    col2.metric("Unique Batches", summary["unique_batches"])
-    col3.metric("Unique Patients", summary["unique_patients"])
-    col4.metric("Unique Diagnoses", summary["unique_diagnoses"])
+    UI.metric_row([
+        {"label": "Total Records", "value": summary["total_records"]},
+        {"label": "Unique Batches", "value": summary["unique_batches"]},
+        {"label": "Unique Patients", "value": summary["unique_patients"]},
+        {"label": "Unique Diagnoses", "value": summary["unique_diagnoses"]},
+    ])
 
-    col5, col6, col7, col8 = st.columns(4)
-    col5.metric("Average Age", summary["average_age"])
-    col6.metric("Average Heart Rate", summary["average_heart_rate"])
-    col7.metric("Average BMI", summary["average_bmi"])
-    col8.metric("Average Blood Glucose", summary["average_blood_glucose"])
+    UI.metric_row([
+        {"label": "Avg Age", "value": summary["average_age"]},
+        {"label": "Avg Heart Rate", "value": summary["average_heart_rate"]},
+        {"label": "Avg BMI", "value": summary["average_bmi"]},
+        {"label": "Avg Glucose", "value": summary["average_blood_glucose"]},
+    ])
 
-    latest_recorded_at = summary["latest_recorded_at"] or "Not available"
-    st.write(f"Latest Recorded At: {latest_recorded_at}")
+    st.write(f"Latest Recorded At: {summary['latest_recorded_at'] or 'Not available'}")
 
-    st.header("Distributions")
-    distributions = analytics["distributions"]
+    # ---------------- DISTRIBUTIONS ----------------
+    UI.section("Distributions")
+    dist = analytics["distributions"]
 
-    show_bar_chart("Gender Distribution", distributions["gender_distribution"])
-    show_bar_chart("Blood Group Distribution", distributions["blood_group_distribution"])
-    show_bar_chart("Marital Status Distribution", distributions["marital_status_distribution"])
-    show_bar_chart("City Distribution", distributions["city_distribution"])
-    show_bar_chart("Severity Distribution", distributions["severity_distribution"])
-    show_bar_chart("Status Distribution", distributions["status_distribution"])
-    show_bar_chart("Recovery Distribution", distributions["recovery_distribution"])
-    show_bar_chart("Diagnosis Distribution", distributions["diagnosis_distribution"])
-    show_bar_chart("Age Band Distribution", distributions["age_band_distribution"])
-    show_bar_chart("BMI Category Distribution", distributions["bmi_category_distribution"])
-    show_bar_chart("Glucose Category Distribution", distributions["glucose_category_distribution"])
-    show_bar_chart("Blood Pressure Category Distribution", distributions["bp_category_distribution"])
-    show_bar_chart("Temperature Category Distribution", distributions["temperature_category_distribution"])
-    show_bar_chart("Oxygen Category Distribution", distributions["oxygen_category_distribution"])
+    for key, value in dist.items():
+        UI.chart(key.replace("_", " ").title(), value, "bar")
 
-    st.header("Trends")
+    # ---------------- TRENDS ----------------
+    UI.section("Trends")
     trends = analytics["trends"]
 
-    show_line_chart("Diagnosis Monthly Trend", trends["diagnosis_monthly_trend"])
-    show_line_chart("Recorded Monthly Trend", trends["recorded_monthly_trend"])
-    show_line_chart("Average Glucose Trend", trends["average_glucose_trend"])
-    show_line_chart("Average BMI Trend", trends["average_bmi_trend"])
-    show_line_chart("Average Heart Rate Trend", trends["average_heart_rate_trend"])
+    for key, value in trends.items():
+        UI.chart(key.replace("_", " ").title(), value, "line")
 
-    st.header("Comparisons")
-    comparisons = analytics["comparisons"]
+    # ---------------- COMPARISONS ----------------
+    UI.section("Comparisons")
+    for key, value in analytics["comparisons"].items():
+        UI.chart(key.replace("_", " ").title(), value, "table")
 
-    show_grouped_table("Diagnosis by City", comparisons["diagnosis_by_city"])
-    show_grouped_table("Diagnosis by Gender", comparisons["diagnosis_by_gender"])
-    show_grouped_table("Diagnosis by Severity", comparisons["diagnosis_by_severity"])
-    show_grouped_table("Status by Recovery", comparisons["status_by_recovery"])
-    show_grouped_table("City by Severity", comparisons["city_by_severity"])
+    # ---------------- OPERATIONAL ----------------
+    UI.section("Operational Analytics")
+    for key, value in analytics["operational"].items():
+        UI.chart(key.replace("_", " ").title(), value, "table")
 
-    st.header("Operational Analytics")
-    operational = analytics["operational"]
+    # ---------------- CLINICAL ----------------
+    UI.section("Clinical Analytics")
+    for key, value in analytics["clinical"].items():
+        UI.chart(key.replace("_", " ").title(), value, "table")
 
-    show_grouped_table("Top Patients by Visits", operational["top_patients_by_visits"])
-    show_grouped_table("Batch Sizes", operational["batch_sizes"])
-
-    st.header("Clinical Analytics")
-    clinical = analytics["clinical"]
-
-    show_grouped_table("Numeric Summary", clinical["numeric_summary"])
-    show_grouped_table("Vitals by Diagnosis", clinical["vitals_by_diagnosis"])
-    show_grouped_table("Correlation Matrix", clinical["correlation_matrix"])
-
-except Exception as e:
-    st.error(f"Error loading analytics: {e}")
+except Exception as exc:
+    st.error(f"Error loading analytics: {exc}")
