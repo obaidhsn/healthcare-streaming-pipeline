@@ -34,6 +34,7 @@ def summarize_single_expectation_result(result_dict: Dict[str, Any]) -> Dict[str
 class DataValidator:
     def __init__(self):
         logging.getLogger("great_expectations").setLevel(logging.ERROR)
+        self.valid_name_regex = r"^(Not declared|[A-Z][a-z]*(?: [A-Z][a-z]*)*)$"
 
         self.required_columns = [
             "batch_id",
@@ -66,6 +67,96 @@ class DataValidator:
             "bmi",
         ]
 
+        self.string_columns = [
+            "batch_id",
+            "patient_id",
+            "first_name",
+            "last_name",
+            "gender",
+            "blood_group",
+            "marital_status",
+            "city",
+            "country",
+            "diagnosis_id",
+            "diagnosis_code",
+            "diagnosis_name",
+            "severity",
+            "status",
+            "disease_recovery_status",
+            "vital_id",
+        ]
+        self.integer_like_columns = [
+            "age",
+            "heart_rate",
+            "systolic_bp",
+            "diastolic_bp",
+            "respiratory_rate",
+            "oxygen_saturation",
+            "blood_glucose",
+        ]
+        self.float_like_columns = [
+            "temperature",
+            "bmi",
+        ]
+        self.date_columns = [
+            "diagnosis_date",
+            "recorded_at",
+        ]
+
+    def build_type_summary(self, df: pd.DataFrame, column: str, expectation_type: str, invalid_condition: pd.Series) -> Dict[str, Any]:
+        unexpected_values = df.loc[invalid_condition, column].astype(str).head(10).tolist()
+        unexpected_count = int(invalid_condition.sum())
+        unexpected_percent = round((unexpected_count / len(df)) * 100, 2) if len(df) > 0 else 0.0
+
+        return {
+            "expectation_type": expectation_type,
+            "column": column,
+            "success": unexpected_count == 0,
+            "unexpected_count": unexpected_count,
+            "unexpected_percent": unexpected_percent,
+            "partial_unexpected_list": unexpected_values,
+        }
+
+    def build_custom_type_summaries(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
+        summaries: List[Dict[str, Any]] = []
+
+        for column in self.string_columns:
+            invalid_condition = df[column].notna() & ~df[column].apply(lambda value: isinstance(value, str))
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_string", invalid_condition)
+            )
+
+        for column in self.integer_like_columns:
+            values = df[column].astype(str)
+            numeric = pd.to_numeric(df[column], errors="coerce")
+            invalid_condition = (
+                df[column].notna()
+                & (numeric.isna() | ~values.str.match(r"^-?\d+(?:\.0+)?$", na=False))
+            )
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_integer_like", invalid_condition)
+            )
+
+        for column in self.float_like_columns:
+            values = df[column].astype(str)
+            numeric = pd.to_numeric(df[column], errors="coerce")
+            invalid_condition = (
+                df[column].notna()
+                & (numeric.isna() | ~values.str.match(r"^-?\d+\.\d+$", na=False))
+            )
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_float_like", invalid_condition)
+            )
+
+        for column in self.date_columns:
+            parsed_dates = pd.to_datetime(df[column], errors="coerce")
+            invalid_condition = df[column].notna() & parsed_dates.isna()
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_date", invalid_condition)
+            )
+
+        return summaries
+
     def build_expectations(self) -> List[Any]:
         expectations: List[Any] = []
 
@@ -73,15 +164,17 @@ class DataValidator:
             expectations.append(
                 gx.expectations.ExpectColumnToExist(column=column, severity="critical")
             )
+            expectations.append(
+                gx.expectations.ExpectColumnValuesToNotBeNull(
+                    column=column,
+                    mostly=1.0,
+                    severity="critical",
+                )
+            )
 
         expectations.extend(
             [
                 gx.expectations.ExpectTableRowCountToBeBetween(min_value=1, severity="critical"),
-
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="batch_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="patient_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="diagnosis_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="vital_id", mostly=1.0, severity="critical"),
 
                 gx.expectations.ExpectColumnValuesToMatchRegex(column="batch_id", regex=r"^BATCH-\d{6}$", severity="critical"),
                 gx.expectations.ExpectColumnValuesToMatchRegex(column="patient_id", regex=r"^PAT-\d{6}$", severity="critical"),
@@ -91,6 +184,16 @@ class DataValidator:
                 gx.expectations.ExpectColumnValuesToBeInSet(
                     column="gender",
                     value_set=["Male", "Female", "Other", "Not declared"],
+                    severity="warning",
+                ),
+                gx.expectations.ExpectColumnValuesToMatchRegex(
+                    column="first_name",
+                    regex=self.valid_name_regex,
+                    severity="warning",
+                ),
+                gx.expectations.ExpectColumnValuesToMatchRegex(
+                    column="last_name",
+                    regex=self.valid_name_regex,
                     severity="warning",
                 ),
                 gx.expectations.ExpectColumnValuesToBeInSet(
@@ -199,6 +302,8 @@ class DataValidator:
             result_dict = result.to_json_dict()
             summary = summarize_single_expectation_result(result_dict)
             summaries.append(summary)
+
+        summaries.extend(self.build_custom_type_summaries(df))
 
         summary_df = pd.DataFrame(summaries)
         return summary_df

@@ -169,14 +169,14 @@ Diagnosis examples should include a realistic mix from these types:
 - Anemia (D64)
 
 Vitals ranges should be mostly realistic:
-- heart_rate: usually 55 to 110, sometimes 40 to 140
-- systolic_bp: usually 95 to 140, sometimes up to 180
-- diastolic_bp: usually 60 to 95, sometimes up to 110
-- temperature: usually 36.1 to 37.5, sometimes up to 39.5
-- respiratory_rate: usually 12 to 20, sometimes up to 28
-- oxygen_saturation: usually 94 to 100, sometimes down to 85
-- blood_glucose: usually 70 to 160, sometimes up to 250
-- bmi: usually 18 to 35, occasionally outside this range
+- heart_rate (bpm): usually 55 to 110, sometimes 40 to 140
+- systolic_bp (mmHg): usually 95 to 140, sometimes up to 180
+- diastolic_bp (mmHg): usually 60 to 95, sometimes up to 110
+- temperature (°C): usually 36.1 to 37.5, sometimes up to 39.5
+- respiratory_rate (breaths/min): usually 12 to 20, sometimes up to 28
+- oxygen_saturation (%): usually 94 to 100, sometimes down to 85
+- blood_glucose (mg/dL): usually 70 to 160, sometimes up to 250
+- bmi (kg/m²): usually 18 to 35, occasionally outside this range
 
 ----------------------------------------
 DATE RULES
