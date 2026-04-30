@@ -118,35 +118,35 @@ def run_kafka_consumer():
 
 
 if __name__ == "__main__":
-    run_kafka_consumer()
-    time.sleep(3)
+    # run_kafka_consumer()
+    # time.sleep(3)
 
-    run_data_generator_api()
-    time.sleep(3)
+    # run_data_generator_api()
+    # time.sleep(3)
 
-    generation_thread = threading.Thread(
-        target=generate_data,
-        kwargs={
-            "num_batches": NUM_BATCHES_PER_CYCLE,
-            "sleep_seconds": GENERATION_INTERVAL_SECONDS,
-            "error_wait_seconds": GENERATION_ERROR_WAIT_SECONDS,
-        },
-        daemon=True,
-    )
+    # generation_thread = threading.Thread(
+    #     target=generate_data,
+    #     kwargs={
+    #         "num_batches": NUM_BATCHES_PER_CYCLE,
+    #         "sleep_seconds": GENERATION_INTERVAL_SECONDS,
+    #         "error_wait_seconds": GENERATION_ERROR_WAIT_SECONDS,
+    #     },
+    #     daemon=True,
+    # )
     validation_thread = threading.Thread(
         target=validate_data,
         daemon=True,
     )
-    dashboard_thread = threading.Thread(
-        target=run_analytics_dashboard,
-        daemon=True,
-    )
+    # dashboard_thread = threading.Thread(
+    #     target=run_analytics_dashboard,
+    #     daemon=True,
+    # )
 
-    dashboard_thread.start()
+    # dashboard_thread.start()
     validation_thread.start()
-    generation_thread.start()
+    # generation_thread.start()
 
-    print("Full pipeline is running: Kafka ingestion, Mongo processing, and dashboard.")
+    print("Mongo fetch, validation, transformation, and Neon load testing is running.")
 
     while True:
         time.sleep(1)
