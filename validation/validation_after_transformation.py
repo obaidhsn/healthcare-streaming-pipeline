@@ -109,6 +109,96 @@ class DataValidator:
             "E03": "Hypothyroidism",
             "D64": "Anemia",
         }
+        self.valid_name_regex = r"^(Not declared|[A-Z][a-z]*(?: [A-Z][a-z]*)*)$"
+        self.string_columns = [
+            "batch_id",
+            "patient_id",
+            "first_name",
+            "last_name",
+            "gender",
+            "blood_group",
+            "marital_status",
+            "city",
+            "country",
+            "diagnosis_id",
+            "diagnosis_code",
+            "diagnosis_name",
+            "severity",
+            "status",
+            "disease_recovery_status",
+            "vital_id",
+        ]
+        self.integer_like_columns = [
+            "age",
+            "heart_rate",
+            "systolic_bp",
+            "diastolic_bp",
+            "respiratory_rate",
+            "oxygen_saturation",
+            "blood_glucose",
+        ]
+        self.float_like_columns = [
+            "temperature",
+            "bmi",
+        ]
+        self.date_columns = [
+            "diagnosis_date",
+            "recorded_at",
+        ]
+
+    def build_type_summary(self, df: pd.DataFrame, column: str, expectation_type: str, invalid_condition: pd.Series) -> Dict[str, Any]:
+        unexpected_values = df.loc[invalid_condition, column].astype(str).head(10).tolist()
+        unexpected_count = int(invalid_condition.sum())
+        unexpected_percent = round((unexpected_count / len(df)) * 100, 2) if len(df) > 0 else 0.0
+
+        return {
+            "expectation_type": expectation_type,
+            "column": column,
+            "success": unexpected_count == 0,
+            "unexpected_count": unexpected_count,
+            "unexpected_percent": unexpected_percent,
+            "partial_unexpected_list": unexpected_values,
+        }
+
+    def build_custom_type_summaries(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
+        summaries: List[Dict[str, Any]] = []
+
+        for column in self.string_columns:
+            invalid_condition = df[column].notna() & ~df[column].apply(lambda value: isinstance(value, str))
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_string", invalid_condition)
+            )
+
+        for column in self.integer_like_columns:
+            values = df[column].astype(str)
+            numeric = pd.to_numeric(df[column], errors="coerce")
+            invalid_condition = (
+                df[column].notna()
+                & (numeric.isna() | ~values.str.match(r"^-?\d+(?:\.0+)?$", na=False))
+            )
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_integer_like", invalid_condition)
+            )
+
+        for column in self.float_like_columns:
+            values = df[column].astype(str)
+            numeric = pd.to_numeric(df[column], errors="coerce")
+            invalid_condition = (
+                df[column].notna()
+                & (numeric.isna() | ~values.str.match(r"^-?\d+\.\d+$", na=False))
+            )
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_float_like", invalid_condition)
+            )
+
+        for column in self.date_columns:
+            parsed_dates = pd.to_datetime(df[column], errors="coerce")
+            invalid_condition = df[column].notna() & parsed_dates.isna()
+            summaries.append(
+                self.build_type_summary(df, column, "expect_column_values_to_be_date", invalid_condition)
+            )
+
+        return summaries
 
     def build_expectations(self) -> List[Any]:
         expectations: List[Any] = []
@@ -117,15 +207,17 @@ class DataValidator:
             expectations.append(
                 gx.expectations.ExpectColumnToExist(column=column, severity="critical")
             )
+            expectations.append(
+                gx.expectations.ExpectColumnValuesToNotBeNull(
+                    column=column,
+                    mostly=1.0,
+                    severity="critical",
+                )
+            )
 
         expectations.extend(
             [
                 gx.expectations.ExpectTableRowCountToBeBetween(min_value=1, severity="critical"),
-
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="batch_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="patient_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="diagnosis_id", mostly=1.0, severity="critical"),
-                gx.expectations.ExpectColumnValuesToNotBeNull(column="vital_id", mostly=1.0, severity="critical"),
 
                 gx.expectations.ExpectColumnValuesToMatchRegex(column="batch_id", regex=r"^BATCH-\d{6}$", severity="critical"),
                 gx.expectations.ExpectColumnValuesToMatchRegex(column="patient_id", regex=r"^PAT-\d{6}$", severity="critical"),
@@ -138,16 +230,16 @@ class DataValidator:
                     mostly=0.7,
                     severity="warning",
                 ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
+                gx.expectations.ExpectColumnValuesToMatchRegex(
                     column="first_name",
-                    value_set=["Not declared"],
-                    mostly=0.0,
+                    regex=self.valid_name_regex,
+                    mostly=0.7,
                     severity="warning",
                 ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
+                gx.expectations.ExpectColumnValuesToMatchRegex(
                     column="last_name",
-                    value_set=["Not declared"],
-                    mostly=0.0,
+                    regex=self.valid_name_regex,
+                    mostly=0.7,
                     severity="warning",
                 ),
                 gx.expectations.ExpectColumnValuesToBeInSet(
@@ -265,6 +357,8 @@ class DataValidator:
             summary = summarize_single_expectation_result(result_dict)
             summaries.append(summary)
 
+        summaries.extend(self.build_custom_type_summaries(df))
+
         summary_df = pd.DataFrame(summaries)
         return summary_df
 
@@ -298,7 +392,7 @@ class DataValidator:
                 lambda x: reason if x == "" else f"{x}, {reason}"
             )
 
-        for column in self.required_key_columns:
+        for column in self.required_columns:
             add_failed_rows(df[column].isna(), f"missing_{column}")
 
         add_failed_rows(df.isna().any(axis=1), "contains_null_values")
@@ -326,6 +420,14 @@ class DataValidator:
         )
 
         add_failed_rows(df["gender"].notna() & ~df["gender"].isin(self.valid_genders), "invalid_gender")
+        add_failed_rows(
+            df["first_name"].notna() & ~df["first_name"].astype(str).str.match(self.valid_name_regex, na=False),
+            "invalid_first_name_format",
+        )
+        add_failed_rows(
+            df["last_name"].notna() & ~df["last_name"].astype(str).str.match(self.valid_name_regex, na=False),
+            "invalid_last_name_format",
+        )
         add_failed_rows(df["blood_group"].notna() & ~df["blood_group"].isin(self.valid_blood_groups), "invalid_blood_group")
         add_failed_rows(df["marital_status"].notna() & ~df["marital_status"].isin(self.valid_marital_status), "invalid_marital_status")
         add_failed_rows(df["city"].notna() & ~df["city"].isin(self.valid_cities), "invalid_city")
@@ -381,38 +483,47 @@ class DataValidator:
         age = pd.to_numeric(df["age"], errors="coerce")
         add_failed_rows((age_values != "Not declared") & df["age"].notna() & age.isna(), "invalid_age_numeric")
         add_failed_rows((age_values != "Not declared") & df["age"].notna() & ((age < 1) | (age > 100)), "invalid_age_range")
+        add_failed_rows(df["age"].notna() & ~age_values.str.match(r"^(Not declared|-?\d+(?:\.0+)?)$", na=False), "invalid_age_integer_type")
 
         heart_rate = pd.to_numeric(df["heart_rate"], errors="coerce")
         add_failed_rows(df["heart_rate"].notna() & heart_rate.isna(), "invalid_heart_rate_numeric")
         add_failed_rows(df["heart_rate"].notna() & ((heart_rate < 40) | (heart_rate > 140)), "invalid_heart_rate_range")
+        add_failed_rows(df["heart_rate"].notna() & ~df["heart_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_heart_rate_integer_type")
 
         systolic_bp = pd.to_numeric(df["systolic_bp"], errors="coerce")
         add_failed_rows(df["systolic_bp"].notna() & systolic_bp.isna(), "invalid_systolic_bp_numeric")
         add_failed_rows(df["systolic_bp"].notna() & ((systolic_bp < 80) | (systolic_bp > 220)), "invalid_systolic_bp_range")
+        add_failed_rows(df["systolic_bp"].notna() & ~df["systolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_systolic_bp_integer_type")
 
         diastolic_bp = pd.to_numeric(df["diastolic_bp"], errors="coerce")
         add_failed_rows(df["diastolic_bp"].notna() & diastolic_bp.isna(), "invalid_diastolic_bp_numeric")
         add_failed_rows(df["diastolic_bp"].notna() & ((diastolic_bp < 40) | (diastolic_bp > 130)), "invalid_diastolic_bp_range")
+        add_failed_rows(df["diastolic_bp"].notna() & ~df["diastolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_diastolic_bp_integer_type")
 
         temperature = pd.to_numeric(df["temperature"], errors="coerce")
         add_failed_rows(df["temperature"].notna() & temperature.isna(), "invalid_temperature_numeric")
         add_failed_rows(df["temperature"].notna() & ((temperature < 34) | (temperature > 42)), "invalid_temperature_range")
+        add_failed_rows(df["temperature"].notna() & ~df["temperature"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_temperature_float_type")
 
         respiratory_rate = pd.to_numeric(df["respiratory_rate"], errors="coerce")
         add_failed_rows(df["respiratory_rate"].notna() & respiratory_rate.isna(), "invalid_respiratory_rate_numeric")
         add_failed_rows(df["respiratory_rate"].notna() & ((respiratory_rate < 8) | (respiratory_rate > 40)), "invalid_respiratory_rate_range")
+        add_failed_rows(df["respiratory_rate"].notna() & ~df["respiratory_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_respiratory_rate_integer_type")
 
         oxygen_saturation = pd.to_numeric(df["oxygen_saturation"], errors="coerce")
         add_failed_rows(df["oxygen_saturation"].notna() & oxygen_saturation.isna(), "invalid_oxygen_saturation_numeric")
         add_failed_rows(df["oxygen_saturation"].notna() & ((oxygen_saturation < 70) | (oxygen_saturation > 100)), "invalid_oxygen_saturation_range")
+        add_failed_rows(df["oxygen_saturation"].notna() & ~df["oxygen_saturation"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_oxygen_saturation_integer_type")
 
         blood_glucose = pd.to_numeric(df["blood_glucose"], errors="coerce")
         add_failed_rows(df["blood_glucose"].notna() & blood_glucose.isna(), "invalid_blood_glucose_numeric")
         add_failed_rows(df["blood_glucose"].notna() & ((blood_glucose < 40) | (blood_glucose > 400)), "invalid_blood_glucose_range")
+        add_failed_rows(df["blood_glucose"].notna() & ~df["blood_glucose"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_blood_glucose_integer_type")
 
         bmi = pd.to_numeric(df["bmi"], errors="coerce")
         add_failed_rows(df["bmi"].notna() & bmi.isna(), "invalid_bmi_numeric")
         add_failed_rows(df["bmi"].notna() & ((bmi < 10) | (bmi > 60)), "invalid_bmi_range")
+        add_failed_rows(df["bmi"].notna() & ~df["bmi"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_bmi_float_type")
 
         passed_df = df[~failed_mask].copy()
         quarantine_df = df[failed_mask].copy()
