@@ -1,71 +1,177 @@
-# DE-Project-Group1
+# DE-Project-Group1 — Healthcare Data Pipeline
 
-## Step 1: Generate Synthetic Data
+End-to-end data engineering pipeline using **Prefect** for orchestration, **Kafka** (KRaft mode) for intermediate storage, and **Neon PostgreSQL** as the final data warehouse. Synthetic healthcare data is generated locally with **Faker** — no external LLM APIs required.
 
-This project currently generates synthetic data using:
-- Gemini as the primary model
-- Ollama as the fallback model if Gemini has a transport or HTTP failure
+## Architecture
 
-### Files Used
+```
++--------------+     +------------+     +------------------+     +-----------------+
+| Faker        | --> | Kafka      | --> | Prefect Flow 2   | --> | Neon PostgreSQL |
+| Generator    |     | (healthcare|     | Consume → Clean  |     |                 |
+| (Flow 1)     |     | _raw)      |     | → Validate → Load|     |                 |
++--------------+     +------------+     +------------------+     +-----------------+
+       ^
+       | schedule (5 min)
+       v
++--------------+
+| Prefect      |
+| Server + UI  |
++--------------+
+```
 
-- Main generator: `synthethic_data_generator/main.py`
-- Fallback setup notebook: `synthethic_data_generator/fallback_model_download.ipynb`
-- Environment config: `.env`
+### Services
+
+| Service          | Description                                   | Port   |
+|------------------|-----------------------------------------------|--------|
+| **Kafka**        | KRaft-mode broker (no Zookeeper)              | 9092   |
+| **Prefect Server** | Orchestration UI + API                        | 4200   |
+| **Prefect Worker** | Executes scheduled flow runs                  | —      |
+| **Backend**      | FastAPI REST API                              | 8000   |
+| **Frontend**     | Streamlit dashboard                           | 8501   |
+
+### Prefect Flows
+
+| Flow                     | Schedule | Tasks                                              |
+|--------------------------|----------|----------------------------------------------------|
+| `generate_and_publish`   | 5 min    | Generate synthetic batch → Publish to Kafka        |
+| `process_pipeline`       | 5 min    | Consume from Kafka → Clean → Validate → Load to Neon |
+
+## Quick Start (Docker Compose)
 
 ### Prerequisites
 
-1. Install Python dependencies:
+- Docker & Docker Compose
+- `.env` file configured (see `.env.example`)
+
+### 1. Configure Environment
+
+Copy `.env.example` to `.env` and fill in your values:
 
 ```bash
-pip install requests python-dotenv
+cp .env.example .env
 ```
 
-2. Fill the `.env` file in the project root:
+Minimum required:
 
 ```env
-GEMINI_API_KEY=your_gemini_api_key_here
-OLLAMA_MODEL=qwen2.5:7b
-OLLAMA_BASE_URL=http://localhost:11434
+# Neon PostgreSQL (pipeline target)
+NEON_URL=postgresql://user:pass@neon-host/db
+
+# Or local Postgres (for backend)
+POSTGRES_CONNECTION_STRING=postgresql://user:pass@host:5432/db
+POSTGRES_HOST=host.docker.internal
+POSTGRES_PORT=5432
+POSTGRES_DB=your_db
+POSTGRES_USER=your_user
+POSTGRES_PASSWORD=your_pass
 ```
 
-3. Make sure Ollama is available for fallback.
+Optional overrides:
 
-If Ollama or the fallback model is not ready yet, run:
-- `synthethic_data_generator/fallback_model_download.ipynb`
+```env
+KAFKA_BROKER=kafka:9092
+KAFKA_TOPIC=healthcare_raw
+PREFECT_API_URL=http://prefect-server:4200/api
+GENERATE_INTERVAL_SECONDS=300
+PROCESS_INTERVAL_SECONDS=300
+```
 
-This notebook installs Ollama on Windows if needed, starts the local Ollama service, and downloads the fallback model.
-
-### Current Test Configuration
-
-The current test run in `main.py` is set to:
-- `TOTAL_BATCHES = 5`
-- `ROWS_PER_BATCH = 10`
-
-That means one run will attempt to generate 5 batch files with 10 rows each.
-
-### File To Run
-
-Run this file to generate the dataset:
+### 2. Start All Services
 
 ```bash
-python synthethic_data_generator/main.py
+docker-compose up --build -d
 ```
 
-Run it from the project root:
+### 3. Access Services
+
+| Service          | URL                     |
+|------------------|-------------------------|
+| Prefect UI       | http://localhost:4200   |
+| FastAPI Backend  | http://localhost:8000   |
+| Streamlit App    | http://localhost:8501   |
+| Kafka (internal) | `kafka:9092`            |
+
+### 4. Monitor Pipeline Runs
+
+Open the Prefect UI at http://localhost:4200 to see:
+- Scheduled flow runs
+- Task logs, retries, and state history
+- Validation success / failure per batch
+
+### 5. View Logs
 
 ```bash
-cd DE-Project-Group1
-python synthethic_data_generator/main.py
+# All services
+docker-compose logs -f
+
+# Specific service
+docker-compose logs -f prefect-worker
+docker-compose logs -f backend
 ```
 
-### Output Locations
+## Manual / Local Development
 
-- CSV batch files are written to: `Data/`
-- Raw invalid outputs are written to: `synthethic_data_generator/raw_output/`
-- Run logs are written to: `.git/logs/synthetic_data_generator.log`
+If you prefer to run components individually:
 
-### Notes
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
 
-- `main.py` clears previous batch outputs before each new run.
-- The prompt can be changed directly inside `synthethic_data_generator/main.py`.
-- If Gemini fails because of timeout, connection issue, or non-2xx response, the script tries Ollama automatically.
+# 2. Start Kafka locally (or use Docker for just Kafka)
+#    See kafka/ directory for standalone producer/consumer tests.
+
+# 3. Run a single flow manually
+python -c "from orchestration.flows.generate_flow import generate_and_publish; generate_and_publish()"
+python -c "from orchestration.flows.process_flow import process_pipeline; process_pipeline()"
+
+# 4. Start Prefect server & worker (in separate terminals)
+prefect server start
+prefect worker start -p docker-pool
+
+# 5. Register deployments
+python orchestration/deploy.py
+```
+
+## Project Structure
+
+```
+├── backend/              # FastAPI app (models, routes, CRUD)
+├── conversion/           # JSON batch → CSV conversion
+├── data_generator/       # Faker-based synthetic healthcare generator
+├── frontend/             # Streamlit dashboard
+├── ingestion/            # Ingestion utilities
+├── kafka/                # Producer, consumer, streaming tests
+├── orchestration/        # Prefect flows + deployment registration
+├── storage/              # Neon PostgreSQL loader
+├── transformations/      # Data cleaning & type fixing
+├── validation/           # Great Expectations validations
+├── Dockerfile            # Single Python app image
+├── docker-compose.yml    # Full stack orchestration
+├── requirements.txt      # Python dependencies
+└── .env.example          # Environment variable template
+```
+
+## Data Generator Details
+
+- **Location**: `data_generator/generator.py`
+- **Library**: `Faker`
+- **Batch size**: 10–20 records (configurable)
+- **Dirty data**: ~30–40% records with realistic imperfections (nulls, typos, invalid ranges) for ETL testing
+- **No external APIs**: Replaces previous Gemini + Ollama setup
+
+## Kafka Details
+
+- **Mode**: KRaft (no Zookeeper)
+- **Topic**: `healthcare_raw`
+- **Serialization**: JSON
+- **Standalone tests**: `kafka/streaming.py`
+
+## Validation
+
+- **Framework**: Great Expectations
+- **Checks**: Nulls, uniqueness, valid sets, numeric ranges
+- **Reports**: Saved to `validation/results/`
+
+## License
+
+Project for AI620 Data Engineering coursework.
