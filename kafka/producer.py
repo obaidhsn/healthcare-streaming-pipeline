@@ -45,10 +45,12 @@ def publish_batch(batch: Dict[str, Any], topic: str = TOPIC_RAW, producer=None) 
 
     try:
         with app.get_producer() as producer:
+            msg = t.serialize(key=str(batch_id), value=batch)
             producer.produce(
                 topic=t.name,
-                key=str(batch_id),
-                value=batch,
+                key=msg.key,
+                value=msg.value,
+                headers=msg.headers,
             )
             logger.info(f"Published batch {batch_id} to topic '{topic}'")
     except Exception as e:
@@ -74,10 +76,12 @@ def publish_batches(batches: list[Dict[str, Any]], topic: str = TOPIC_RAW) -> No
         with app.get_producer() as producer:
             for batch in batches:
                 batch_id = batch.get("batch_id", "unknown")
+                msg = t.serialize(key=str(batch_id), value=batch)
                 producer.produce(
                     topic=t.name,
-                    key=str(batch_id),
-                    value=batch,
+                    key=msg.key,
+                    value=msg.value,
+                    headers=msg.headers,
                 )
                 logger.info(f"Published batch {batch_id} to topic '{topic}'")
             logger.info(f"Flushed {len(batches)} batches to Kafka")

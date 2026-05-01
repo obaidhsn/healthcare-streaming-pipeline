@@ -68,6 +68,9 @@ def random_timestamp(start_days_ago=30, end_days_ago=0):
     """Return a random ISO timestamp within the last N days."""
     start = datetime.now() - timedelta(days=start_days_ago)
     end = datetime.now() - timedelta(days=end_days_ago)
+    # Ensure start is earlier than end
+    if start > end:
+        start, end = end, start
     delta = end - start
     random_secs = random.randint(0, int(delta.total_seconds()))
     return (start + timedelta(seconds=random_secs)).strftime("%Y-%m-%dT%H:%M:%S")
@@ -113,6 +116,13 @@ def dirty_category(value, valid_set, dirty_prob=0.2):
 # RECORD GENERATORS
 # ---------------------------------------------------------------------------
 
+def calculate_age(dob_str):
+    """Calculate age from date_of_birth string."""
+    dob = datetime.strptime(dob_str, "%Y-%m-%d")
+    today = datetime.now()
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
 def generate_clean_record(batch_id, patient_id, diagnosis_id, vital_id):
     """Generate a single clean record."""
     dob = random_date(1950, 2005)
@@ -126,6 +136,7 @@ def generate_clean_record(batch_id, patient_id, diagnosis_id, vital_id):
         "last_name": fake.last_name(),
         "gender": random.choice(GENDERS),
         "date_of_birth": dob,
+        "age": calculate_age(dob),
         "blood_group": random.choice(BLOOD_GROUPS),
         "marital_status": random.choice(MARITAL_STATUS),
         "city": random.choice(PAKISTANI_CITIES),
@@ -208,7 +219,7 @@ def generate_batch(batch_id=None, num_records=None):
         {"batch_id": str, "records": [...]}
     """
     if batch_id is None:
-        batch_id = f"batch_{uuid.uuid4().hex[:8]}"
+        batch_id = f"BATCH-{random.randint(100000, 999999)}"
 
     if num_records is None:
         num_records = random.randint(RECORDS_PER_BATCH_MIN, RECORDS_PER_BATCH_MAX)
@@ -219,7 +230,7 @@ def generate_batch(batch_id=None, num_records=None):
     records = []
 
     # Re-use some patient_ids to simulate real-world duplicates
-    patient_ids = [random.randint(1000, 9999) for _ in range(num_records)]
+    patient_ids = [f"PAT-{random.randint(100000, 999999)}" for _ in range(num_records)]
     # Force a few duplicates
     if num_records > 3:
         dup_idx = random.sample(range(num_records), k=min(2, num_records // 3))
@@ -231,8 +242,8 @@ def generate_batch(batch_id=None, num_records=None):
         rec = generate_clean_record(
             batch_id=batch_id,
             patient_id=patient_ids[i],
-            diagnosis_id=1000 + i,
-            vital_id=5000 + i,
+            diagnosis_id=f"DIAG-{random.randint(100000, 999999)}",
+            vital_id=f"VITAL-{random.randint(100000, 999999)}",
         )
         records.append(rec)
 
@@ -241,8 +252,8 @@ def generate_batch(batch_id=None, num_records=None):
         rec = generate_dirty_record(
             batch_id=batch_id,
             patient_id=patient_ids[num_clean + i],
-            diagnosis_id=1000 + num_clean + i,
-            vital_id=5000 + num_clean + i,
+            diagnosis_id=f"DIAG-{random.randint(100000, 999999)}",
+            vital_id=f"VITAL-{random.randint(100000, 999999)}",
         )
         records.append(rec)
 
