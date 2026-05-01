@@ -1,13 +1,30 @@
 import pandas as pd
-from pathlib import Path
+from kafka.consumer import consume_batch
+from kafka.producer import publish_clean_batch
 
 
-def clean_healthcare_data(batch_id):
+def clean_healthcare_data():
+    """
+    Clean and transform healthcare data from Kafka (healthcare_raw).
+
+    Consumes the next available batch from healthcare_raw, cleans it,
+    and publishes the cleaned batch to healthcare_clean.
+
+    Returns
+    -------
+    dict
+        The cleaned batch data ready for validation.
+    """
     # -----------------------------
-    # 1. Load raw data
+    # 1. Consume raw data from Kafka
     # -----------------------------
-    input_path = Path(f"data/raw/raw_{batch_id}.csv")
-    df = pd.read_csv(input_path)
+    batch = consume_batch(topic="healthcare_raw", timeout_ms=30000)
+
+    if batch is None:
+        print("No data received from Kafka")
+        return None
+
+    df = pd.DataFrame(batch["records"])
 
     # -----------------------------
     # 2. Basic Cleaning
@@ -42,22 +59,23 @@ def clean_healthcare_data(batch_id):
         )
 
     # -----------------------------
-    # 3. Save cleaned data
+    # 3. Publish cleaned data to Kafka
     # -----------------------------
-    output_path = Path("data/processed")
-    output_path.mkdir(parents=True, exist_ok=True)
+    cleaned_batch = {
+        "batch_id": batch.get("batch_id", "unknown"),
+        "records": df.to_dict(orient="records")
+    }
 
-    file_path = output_path / f"clean_{batch_id}.csv"
-    df.to_csv(file_path, index=False)
+    publish_clean_batch(cleaned_batch)
 
-    print(f"\nCleaned file saved at: {file_path}")
+    print(f"\nCleaned data published to Kafka for batch {batch.get('batch_id', 'unknown')}")
     print("\nPreview:\n", df.head())
 
-    return df
+    return cleaned_batch
 
 
 # -----------------------------
 # Entry point
 # -----------------------------
 if __name__ == "__main__":
-    clean_healthcare_data(batch_id="batch_1")
+    clean_healthcare_data()

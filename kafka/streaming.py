@@ -1,125 +1,62 @@
+"""
+Standalone streaming utility for testing Kafka producer/consumer with quixstreams.
+For production, use Prefect flows defined in orchestration/flows/.
+"""
+
 import os
-import json
 import time
 import logging
-from datetime import datetime
-from typing import Dict, Any
-
 from dotenv import load_dotenv
-from quixstreams import Application
 
-# ----------------------------- #
-# IMPORT GENERATOR
-# ----------------------------- #
-from your_module import generate_healthcare_data   # <-- change this
+from data_generator.generator import generate_batch
+from kafka.producer import publish_batch
+from kafka.consumer import consume_batches_iter
 
-# ============================= #
-# CONFIG
-# ============================= #
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 KAFKA_BROKER = os.getenv("KAFKA_BROKER", "localhost:9092")
-TOPIC_NAME   = os.getenv("KAFKA_TOPIC", "healthcare_data")
-LOG_LEVEL    = os.getenv("LOG_LEVEL", "DEBUG")
+TOPIC_NAME = os.getenv("KAFKA_TOPIC", "healthcare_raw")
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "5"))
 
-# ============================= #
-# EVENT BUILDER
-# ============================= #
-def build_event(data: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "timestamp": datetime.utcnow().isoformat(),
-        "source": "gemini_pipeline",
-        "type": "healthcare_record",
-        "payload": data
-    }
 
-# ============================= #
-# GENERATOR LAYER
-# ============================= #
-def fetch_data(prompt: str) -> Dict[str, Any]:
-    return generate_healthcare_data(prompt)
-
-# ============================= #
-# PUBLISHER LAYER
-# ============================= #
-class KafkaPublisher:
-    def __init__(self, broker: str, topic: str):
-        self.app = Application(
-            broker_address=broker,
-            loglevel=LOG_LEVEL
-        )
-        self.topic = topic
-        self._producer = None
-
-    def __enter__(self):
-        self._producer = self.app.get_producer()
-        self._producer.__enter__()
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        if self._producer:
-            self._producer.__exit__(exc_type, exc, tb)
-
-    def publish(self, event: Dict[str, Any], key: str = "healthcare"):
-        self._producer.produce(
-            topic=self.topic,
-            key=key,
-            value=json.dumps(event)
-        )
-        self._producer.poll(0)  # non-blocking
-
-    def flush(self):
-        self._producer.flush()
-
-# ============================= #
-# PIPELINE ORCHESTRATOR
-# ============================= #
-class HealthcarePipeline:
-    def __init__(self, publisher: KafkaPublisher, interval: int):
-        self.publisher = publisher
-        self.interval = interval
-
-    def run_once(self, prompt: str):
-        data = fetch_data(prompt)
-        event = build_event(data)
-
-        logging.debug("Generated event: %s", event)
-
-        self.publisher.publish(event)
-
-    def run_forever(self, prompt: str):
-        while True:
-            try:
-                self.run_once(prompt)
-                time.sleep(self.interval)
-
-            except KeyboardInterrupt:
-                logging.info("Stopping pipeline gracefully...")
-                break
-
-            except Exception as e:
-                logging.exception("Pipeline error: %s", e)
-                time.sleep(self.interval)
-
-# ============================= #
-# ENTRY POINT
-# ============================= #
 def main():
     logging.basicConfig(
         level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
 
-    prompt = "Generate structured healthcare patient JSON data"
+    logger.info("Starting standalone streaming producer...")
+    logger.info(f"Broker: {KAFKA_BROKER}, Topic: {TOPIC_NAME}, Interval: {POLL_INTERVAL}s")
 
-    with KafkaPublisher(KAFKA_BROKER, TOPIC_NAME) as publisher:
-        pipeline = HealthcarePipeline(publisher, POLL_INTERVAL)
-        pipeline.run_forever(prompt)
+    try:
+        while True:
+            batch = generate_batch()
+            publish_batch(batch, topic=TOPIC_NAME)
+            time.sleep(POLL_INTERVAL)
+    except KeyboardInterrupt:
+        logger.info("Stopping producer gracefully...")
 
-        # ensure delivery before exit
-        publisher.flush()
 
-# ============================= #
+def consume_main():
+    """Standalone consumer for testing."""
+    logging.basicConfig(
+        level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
+        format="%(asctime)s | %(levelname)s | %(message)s"
+    )
+
+    logger.info("Starting standalone streaming consumer...")
+    for batch in consume_batches_iter(max_messages=10):
+        batch_id = batch.get("batch_id", "unknown")
+        record_count = len(batch.get("records", []))
+        logger.info(f"Received batch {batch_id} with {record_count} records")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "consume":
+        consume_main()
+    else:
+        main()

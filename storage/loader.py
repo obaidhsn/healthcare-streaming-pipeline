@@ -1,31 +1,43 @@
 import pandas as pd
 import psycopg2
 import os
-from pathlib import Path
+from kafka.consumer import consume_batch
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
-def load_to_neon(batch_id):
-    # -----------------------------
-    # 1. Check validation report
-    # -----------------------------
-    report_path = Path(f"validation/results/report_{batch_id}.csv")
-    report_df = pd.read_csv(report_path)
+def load_to_neon():
+    """
+    Load validated healthcare data from Kafka (healthcare_validated) to Neon PostgreSQL.
 
-    # If any check failed → skip batch
-    if not report_df["passed"].all():
-        print(f"Batch {batch_id} failed validation. Skipping...")
+    Consumes the next available batch from healthcare_validated and loads it into Neon.
+    """
+    # -----------------------------
+    # 1. Consume validated data from Kafka
+    # -----------------------------
+    batch = consume_batch(topic="healthcare_validated", timeout_ms=30000)
+
+    if batch is None:
+        print("No data received from Kafka")
         return
 
-    print(f"Batch {batch_id} passed validation. Loading to Neon...")
+    # Check if validation is included in the batch
+    validation = batch.get("validation", [])
+    if validation:
+        validation_df = pd.DataFrame(validation)
+
+        # If any check failed → skip batch
+        if not validation_df["passed"].all():
+            print(f"Batch {batch.get('batch_id', 'unknown')} failed validation. Skipping...")
+            return
+
+    print(f"Batch {batch.get('batch_id', 'unknown')} passed validation. Loading to Neon...")
 
     # -----------------------------
-    # 2. Load cleaned data
+    # 2. Load validated data
     # -----------------------------
-    data_path = Path(f"data/processed/clean_{batch_id}.csv")
-    df = pd.read_csv(data_path)
+    df = pd.DataFrame(batch["records"])
 
     # -----------------------------
     # 3. Connect to Neon
@@ -74,11 +86,11 @@ def load_to_neon(batch_id):
     cursor.close()
     conn.close()
 
-    print(f"Batch {batch_id} successfully loaded into Neon.")
+    print(f"Batch {batch.get('batch_id', 'unknown')} successfully loaded into Neon.")
 
 
 # -----------------------------
 # Entry point
 # -----------------------------
 if __name__ == "__main__":
-    load_to_neon(batch_id="batch_1")
+    load_to_neon()

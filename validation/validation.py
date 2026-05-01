@@ -1,14 +1,31 @@
 import pandas as pd
 import great_expectations as gx
-from pathlib import Path
+from kafka.consumer import consume_batch
+from kafka.producer import publish_validated_batch
 
 
-def validate_data(batch_id):
+def validate_data():
+    """
+    Validate healthcare data from Kafka (healthcare_clean).
+
+    Consumes the next available batch from healthcare_clean, runs Great Expectations
+    validations, and publishes to healthcare_validated only if all checks pass.
+
+    Returns
+    -------
+    pd.DataFrame
+        The validation report.
+    """
     # -----------------------------
-    # 1. Load cleaned data
+    # 1. Consume cleaned data from Kafka
     # -----------------------------
-    input_path = Path(f"data/processed/clean_{batch_id}.csv")
-    df = pd.read_csv(input_path)
+    batch = consume_batch(topic="healthcare_clean", timeout_ms=30000)
+
+    if batch is None:
+        print("No data received from Kafka")
+        return None
+
+    df = pd.DataFrame(batch["records"])
 
     gx_df = gx.dataset.PandasDataset(df)
 
@@ -35,18 +52,26 @@ def validate_data(batch_id):
     results.append(("bmi_range", r5["success"], r5["result"].get("unexpected_count", 0)))
 
     # -----------------------------
-    # 3. Save validation report
+    # 3. Create validation report
     # -----------------------------
     report_df = pd.DataFrame(results, columns=["check", "passed", "unexpected_count"])
 
-    output_path = Path("validation/results")
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    file_path = output_path / f"report_{batch_id}.csv"
-    report_df.to_csv(file_path, index=False)
-
-    print(f"\nValidation report saved at: {file_path}")
+    print(f"\nValidation report for batch {batch.get('batch_id', 'unknown')}")
     print("\nReport:\n", report_df)
+
+    # -----------------------------
+    # 4. Publish validated data to Kafka (if all checks passed)
+    # -----------------------------
+    if report_df["passed"].all():
+        validated_batch = {
+            "batch_id": batch.get("batch_id", "unknown"),
+            "records": batch["records"],
+            "validation": report_df.to_dict(orient="records")
+        }
+        publish_validated_batch(validated_batch)
+        print(f"Validated data published to Kafka for batch {batch.get('batch_id', 'unknown')}")
+    else:
+        print(f"Validation failed for batch {batch.get('batch_id', 'unknown')}. Not publishing.")
 
     return report_df
 
@@ -55,4 +80,4 @@ def validate_data(batch_id):
 # Entry point
 # -----------------------------
 if __name__ == "__main__":
-    validate_data(batch_id="batch_1")
+    validate_data()
