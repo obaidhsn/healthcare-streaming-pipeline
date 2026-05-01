@@ -88,6 +88,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - .:/app
     depends_on:
       prefect-server:
         condition: service_healthy
@@ -120,6 +122,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - .:/app
     depends_on:
       prefect-server:
         condition: service_healthy
@@ -154,6 +158,8 @@ services:
       INGESTION_API_URL: http://backend:8000
       DATA_API_HOST: 0.0.0.0
       DATA_API_PORT: 8000
+    volumes:
+      - .:/app
     depends_on:
       - kafka
       - prefect-server
@@ -176,6 +182,8 @@ services:
       DATA_API_HOST: backend
       DATA_API_PORT: 8000
       INGESTION_API_URL: http://backend:8000
+    volumes:
+      - .:/app
     depends_on:
       - backend
     networks:
