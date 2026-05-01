@@ -30,8 +30,8 @@ def clean_healthcare_data():
     # 2. Basic Cleaning
     # -----------------------------
 
-    # Remove duplicates
-    df = df.drop_duplicates()
+    # Remove duplicate patient_ids (keep first occurrence)
+    df = df.drop_duplicates(subset=["patient_id"], keep="first")
 
     # Handle missing important fields
     df = df.dropna(subset=["patient_id", "first_name"])

@@ -50,32 +50,48 @@ def load_to_neon():
     # 4. Insert data
     # -----------------------------
     query = """
-    INSERT INTO healthcare_clean (
-        patient_id, first_name, last_name, gender,
-        date_of_birth, blood_group, city, country,
-        diagnosis_id, diagnosis_name, severity, status,
-        vital_id, heart_rate, bmi
+    INSERT INTO healthcare_data (
+        batch_id, patient_id, first_name, last_name, gender,
+        date_of_birth, age, blood_group, marital_status, city, country,
+        diagnosis_id, diagnosis_code, diagnosis_name, diagnosis_date,
+        severity, status, disease_recovery_status,
+        vital_id, recorded_at,
+        heart_rate, systolic_bp, diastolic_bp, temperature,
+        respiratory_rate, oxygen_saturation, blood_glucose, bmi
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
 
     values = [
         (
-            row.patient_id,
-            row.first_name,
-            row.last_name,
-            row.gender,
-            row.date_of_birth,
-            row.blood_group,
-            row.city,
-            row.country,
-            row.diagnosis_id,
-            row.diagnosis_name,
-            row.severity,
-            row.status,
-            row.vital_id,
-            row.heart_rate,
-            row.bmi,
+            getattr(row, 'batch_id', None),
+            getattr(row, 'patient_id', None),
+            getattr(row, 'first_name', None),
+            getattr(row, 'last_name', None),
+            getattr(row, 'gender', None),
+            getattr(row, 'date_of_birth', None),
+            getattr(row, 'age', None),
+            getattr(row, 'blood_group', None),
+            getattr(row, 'marital_status', None),
+            getattr(row, 'city', None),
+            getattr(row, 'country', None),
+            getattr(row, 'diagnosis_id', None),
+            getattr(row, 'diagnosis_code', None),
+            getattr(row, 'diagnosis_name', None),
+            getattr(row, 'diagnosis_date', None),
+            getattr(row, 'severity', None),
+            getattr(row, 'status', None),
+            getattr(row, 'disease_recovery_status', None),
+            getattr(row, 'vital_id', None),
+            getattr(row, 'recorded_at', None),
+            getattr(row, 'heart_rate', None),
+            getattr(row, 'systolic_bp', None),
+            getattr(row, 'diastolic_bp', None),
+            getattr(row, 'temperature', None),
+            getattr(row, 'respiratory_rate', None),
+            getattr(row, 'oxygen_saturation', None),
+            getattr(row, 'blood_glucose', None),
+            getattr(row, 'bmi', None),
         )
         for row in df.itertuples(index=False)
     ]
