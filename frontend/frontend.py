@@ -2,9 +2,12 @@ import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+import os
 
 
-BACKEND_URL = "http://127.0.0.1:8000/analytics"
+BACKEND_HOST = os.getenv("DATA_API_HOST", "backend")
+BACKEND_PORT = os.getenv("DATA_API_PORT", "8000")
+BACKEND_URL = f"http://{BACKEND_HOST}:{BACKEND_PORT}/analytics"
 FRONTEND_REFRESH_SECONDS = 300
 
 
