@@ -2,8 +2,9 @@ import streamlit as st
 import requests
 import pandas as pd
 import matplotlib.pyplot as plt
+import os
 
-API_BASE = "http://localhost:8000"
+API_BASE = f"http://{os.getenv('DATA_API_HOST', 'localhost')}:{os.getenv('DATA_API_PORT', '8000')}"
 
 st.set_page_config(page_title="Healthcare Dashboard", layout="wide")
 

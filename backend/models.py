@@ -3,7 +3,7 @@ from sqlalchemy.orm import relationship
 from .database import Base
 
 class Patient(Base):
-    __tablename__ = "patients"
+    __tablename__ = "healthcare_data"
 
     patient_id = Column(Integer, primary_key=True, index=True)
     first_name = Column(String)
@@ -15,29 +15,27 @@ class Patient(Base):
     city = Column(String)
     country = Column(String)
 
-    diagnosis = relationship("Diagnosis", back_populates="patient")
-    vitals = relationship("Vitals", back_populates="patient")
+    # Note: Since all data is in one table, we'll query distinct patients
+    # diagnosis and vitals will be queried separately from the same table
 
 
 class Diagnosis(Base):
-    __tablename__ = "diagnosis"
+    __tablename__ = "healthcare_data"
 
     diagnosis_id = Column(Integer, primary_key=True)
-    patient_id = Column(Integer, ForeignKey("patients.patient_id"))
+    patient_id = Column(Integer)
     diagnosis_code = Column(String)
     diagnosis_name = Column(String)
     diagnosis_date = Column(Date)
     severity = Column(String)
     status = Column(String)
 
-    patient = relationship("Patient", back_populates="diagnosis")
-
 
 class Vitals(Base):
-    __tablename__ = "vitals"
+    __tablename__ = "healthcare_data"
 
     vital_id = Column(Integer, primary_key=True)
-    patient_id = Column(Integer, ForeignKey("patients.patient_id"))
+    patient_id = Column(Integer)
     recorded_at = Column(TIMESTAMP)
 
     heart_rate = Column(Integer)
