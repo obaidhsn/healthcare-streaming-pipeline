@@ -1,5 +1,6 @@
 pandas
 psycopg2-binary
+asyncpg
 python-dotenv
 great_expectations==0.18.8
 faker

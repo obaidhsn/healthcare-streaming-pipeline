@@ -47,14 +47,15 @@ services:
     environment:
       PREFECT_HOME: /app/prefect-home
       PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_API_DATABASE_CONNECTION_URL: ${PREFECT_DATABASE_URL}
     volumes:
       - prefect-data:/app/prefect-home
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
     networks:
       - de-network
 
@@ -69,15 +70,23 @@ services:
     command: >
       sh -c "
         echo 'Waiting for Prefect server...' &&
-        sleep 15 &&
+        sleep 5 &&
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          if curl -sf http://prefect-server:4200/api/health > /dev/null 2>&1; then
+            echo 'Prefect server is ready.';
+            break;
+          fi;
+          echo 'Prefect server not ready yet... retrying in 5s';
+          sleep 5;
+        done &&
         python orchestration/deploy.py
       "
     environment:
+      PREFECT_WORK_POOL: process-pool
       PREFECT_API_URL: http://prefect-server:4200/api
       KAFKA_BROKER: kafka:9092
       KAFKA_TOPIC: healthcare_raw
       KAFKA_CONSUMER_GROUP: healthcare_pipeline_group
-      PREFECT_WORK_POOL: docker-pool
       GENERATE_INTERVAL_SECONDS: 300
       PROCESS_INTERVAL_SECONDS: 300
       # Neon & Postgres (read from host env or .env)

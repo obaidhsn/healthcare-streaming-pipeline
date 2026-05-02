@@ -15,7 +15,7 @@ import os
 import asyncio
 from dotenv import load_dotenv
 
-from prefect.server.schemas.schedules import IntervalSchedule
+from prefect.client.schemas.schedules import IntervalSchedule
 
 from orchestration.flows.generate_flow import generate_and_publish
 from orchestration.flows.process_flow import process_pipeline
@@ -64,8 +64,10 @@ def register_deployments():
         work_pool_name=WORK_POOL_NAME,
         schedule=IntervalSchedule(
             interval=GENERATE_INTERVAL,
-            anchor_date=None,
         ),
+        image="python:3.11-slim",
+        build=False,
+        push=False,
         parameters={
             "batch_id": None,       # auto-generated with timestamp
             "num_records": None,    # uses generator default (10-20)
@@ -86,8 +88,10 @@ def register_deployments():
         work_pool_name=WORK_POOL_NAME,
         schedule=IntervalSchedule(
             interval=PROCESS_INTERVAL,
-            anchor_date=None,
         ),
+        image="python:3.11-slim",
+        build=False,
+        push=False,
         parameters={
             "topic": None,          # uses env KAFKA_TOPIC
             "timeout_ms": 30000,
