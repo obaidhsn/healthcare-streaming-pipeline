@@ -121,12 +121,16 @@ class DataValidator:
         summaries: List[Dict[str, Any]] = []
 
         for column in self.string_columns:
+            if column not in df.columns:
+                continue
             invalid_condition = df[column].notna() & ~df[column].apply(lambda value: isinstance(value, str))
             summaries.append(
                 self.build_type_summary(df, column, "expect_column_values_to_be_string", invalid_condition)
             )
 
         for column in self.integer_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -138,6 +142,8 @@ class DataValidator:
             )
 
         for column in self.float_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -298,7 +304,20 @@ class DataValidator:
 
         for expectation in expectations:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                result = batch.validate(expectation)
+                try:
+                    result = batch.validate(expectation)
+                except Exception as exc:
+                    config = expectation.to_json_dict().get("kwargs", {})
+                    col = config.get("column", "unknown")
+                    summaries.append({
+                        "expectation_type": expectation.to_json_dict().get("type", "unknown"),
+                        "column": col,
+                        "success": False,
+                        "unexpected_count": None,
+                        "unexpected_percent": None,
+                        "partial_unexpected_list": [f"validation_error: {exc}"],
+                    })
+                    continue
             result_dict = result.to_json_dict()
             summary = summarize_single_expectation_result(result_dict)
             summaries.append(summary)
