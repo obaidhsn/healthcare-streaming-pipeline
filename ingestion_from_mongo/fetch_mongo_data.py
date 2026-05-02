@@ -14,6 +14,14 @@ class MongoBatchReader:
         self.db = self.client[Config.MONGODB_DB_NAME]
         self.collection = self.db[Config.MONGODB_COLLECTION]
 
+    def get_all_batch_ids(self) -> set:
+        """Return all distinct batch_ids in the raw collection."""
+        return {
+            str(doc.get("batch_id"))
+            for doc in self.collection.find({"batch_id": {"$exists": True}}, {"batch_id": 1})
+            if doc.get("batch_id")
+        }
+
     def fetch_batches_by_ids(self, batch_ids):
         cursor = self.collection.find(
             {"batch_id": {"$in": batch_ids}}

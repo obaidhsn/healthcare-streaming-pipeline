@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from .dataset_generator_client import DatasetGeneratorClient
+from dataset_generator.client import DatasetGeneratorClient
 from kafka_layer.kafka_producer import KafkaBatchProducer
 
 app = FastAPI()
