@@ -17,8 +17,11 @@ def read_root():
 @app.get("/data")
 def get_data():
     try:
+        print("Received request to generate healthcare data.")
         data = dataset_generator_client.generate_healthcare_data()
+        print(f"Data generated successfully with batch_id: {data.get('batch_id')}")
         kafka_batch_producer.publish_batch(data)
+        print(f"Data published to Kafka successfully for batch_id: {data.get('batch_id')}")
 
         return {
             "status": "success",

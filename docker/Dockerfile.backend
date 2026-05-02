@@ -1,0 +1,21 @@
+# Backend: FastAPI + SQLAlchemy + database drivers
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev \
+    librdkafka-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-backend.txt .
+RUN pip install --no-cache-dir --default-timeout=100 --retries 5 -r requirements-backend.txt
+
+COPY backend/ ./backend/
+COPY config.py .
+COPY .env .
+
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+
+CMD ["uvicorn", "backend.backend:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -9,6 +9,7 @@ class Config:
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL")
 
     DATA_API_URL = os.getenv("DATA_API_URL", "http://localhost:8001/data")
+    DATA_GENERATION_MODE = os.getenv("DATA_GENERATION_MODE", "api")
 
     KAFKA_BROKER = os.getenv("KAFKA_BROKER", "localhost:9092")
     KAFKA_TOPIC_RAW_BATCHES = os.getenv("KAFKA_TOPIC_RAW_BATCHES", "raw_healthcare_batches")

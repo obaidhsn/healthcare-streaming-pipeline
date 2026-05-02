@@ -1,0 +1,25 @@
+# Prefect: Full pipeline environment (server / worker / deploy)
+# Includes all generator, kafka, transform, validation, storage deps
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libpq-dev \
+    librdkafka-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-prefect.txt .
+RUN pip install --no-cache-dir --default-timeout=100 --retries 5 -r requirements-prefect.txt
+
+COPY . .
+
+RUN mkdir -p data/raw data/processed validation/results
+
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+
+# Default — overridden by docker-compose per service
+CMD ["prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]
