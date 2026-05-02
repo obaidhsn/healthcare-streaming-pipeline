@@ -26,6 +26,8 @@ def parse_json_message(raw_value):
     return json.loads(decoded_value)
 
 
+from datetime import datetime, timezone
+
 def insert_batch_into_mongo(collection, event: dict):
     payload = event.get("payload", {})
 
@@ -33,6 +35,7 @@ def insert_batch_into_mongo(collection, event: dict):
         "batch_id": payload.get("batch_id"),
         "records": payload.get("records", []),
         "stored_at": event.get("timestamp"),
+        "created_at": datetime.now(timezone.utc).isoformat(),
         "source": event.get("source"),
         "type": event.get("type"),
     }
