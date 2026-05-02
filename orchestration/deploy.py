@@ -1,9 +1,11 @@
 import os
-import subprocess
+import time
 from datetime import timedelta
 from dotenv import load_dotenv
 
 from prefect.client.schemas.schedules import IntervalSchedule
+from prefect import get_client
+from prefect.exceptions import ObjectNotFound
 
 from orchestration.prefect_flows import consume_kafka_flow, generate_data_flow, process_batch_flow
 
@@ -16,19 +18,30 @@ PROCESS_INTERVAL = int(os.getenv("PROCESS_INTERVAL_SECONDS", "300"))
 CONSUME_INTERVAL = int(os.getenv("CONSUME_INTERVAL_SECONDS", "300"))
 
 
-def ensure_work_pool():
-    try:
-        result = subprocess.run(
-            ["prefect", "work-pool", "create", WORK_POOL_NAME, "--type", "process"],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0 or "already exists" in result.stderr.lower():
-            print(f"Work pool '{WORK_POOL_NAME}' ready")
-        else:
-            print(f"Work pool check: {result.stderr.strip()}")
-    except FileNotFoundError:
-        print("WARNING: prefect CLI not found.")
+def ensure_work_pool(max_retries=10, delay=5):
+    print(f"Ensuring work pool '{WORK_POOL_NAME}' exists...")
+    for attempt in range(1, max_retries + 1):
+        try:
+            with get_client(sync_client=True) as client:
+                try:
+                    client.read_work_pool(WORK_POOL_NAME)
+                    print(f"Work pool '{WORK_POOL_NAME}' already exists.")
+                    return
+                except ObjectNotFound:
+                    client.create_work_pool(
+                        work_pool_name=WORK_POOL_NAME,
+                        type="process",
+                    )
+                    print(f"Work pool '{WORK_POOL_NAME}' created successfully.")
+                    return
+        except Exception as exc:
+            print(f"  Attempt {attempt}/{max_retries}: {exc}")
+            if attempt < max_retries:
+                time.sleep(delay)
+            else:
+                raise RuntimeError(
+                    f"Failed to create work pool '{WORK_POOL_NAME}' after {max_retries} attempts."
+                ) from exc
 
 
 def register_deployments():
