@@ -10,8 +10,8 @@ from orchestrarion.prefect_flows import generate_data_flow, process_batch_flow
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 NUM_BATCHES_PER_CYCLE = 1
-GENERATION_INTERVAL_SECONDS = 10
-GENERATION_ERROR_WAIT_SECONDS = 30
+GENERATION_INTERVAL_SECONDS = 0.5
+GENERATION_ERROR_WAIT_SECONDS = 10
 
 
 def generate_data(
@@ -124,6 +124,10 @@ if __name__ == "__main__":
     # run_data_generator_api()
     # time.sleep(3)
 
+    generate_data(num_batches=NUM_BATCHES_PER_CYCLE,
+                  sleep_seconds=GENERATION_INTERVAL_SECONDS,
+                  error_wait_seconds=GENERATION_ERROR_WAIT_SECONDS)
+
     # generation_thread = threading.Thread(
     #     target=generate_data,
     #     kwargs={
@@ -133,20 +137,19 @@ if __name__ == "__main__":
     #     },
     #     daemon=True,
     # )
-    validation_thread = threading.Thread(
-        target=validate_data,
-        daemon=True,
-    )
+    # validation_thread = threading.Thread(
+    #     target=validate_data,
+    #     daemon=True,
+    # )
     # dashboard_thread = threading.Thread(
     #     target=run_analytics_dashboard,
     #     daemon=True,
     # )
 
     # dashboard_thread.start()
-    validation_thread.start()
+    # validation_thread.start()
     # generation_thread.start()
 
-    print("Mongo fetch, validation, transformation, and Neon load testing is running.")
+    # print("Mongo fetch, validation, transformation, and Neon load testing is running.")
 
-    while True:
-        time.sleep(1)
+    # time.sleep(5)
