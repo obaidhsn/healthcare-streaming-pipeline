@@ -2,7 +2,7 @@ pandas
 psycopg2-binary
 asyncpg
 python-dotenv
-great_expectations==0.18.8
+great_expectations==1.17.0
 faker
 prefect>=3.0.0
 quixstreams>=2.0

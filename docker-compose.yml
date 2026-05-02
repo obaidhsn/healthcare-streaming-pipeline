@@ -34,6 +34,27 @@ services:
       - de-network
 
   # ---------------------------------------------------------------------
+  # Prefect Internal DB (PostgreSQL)
+  # ---------------------------------------------------------------------
+  prefect-db:
+    image: postgres:15-alpine
+    container_name: prefect-db
+    environment:
+      POSTGRES_USER: prefect
+      POSTGRES_PASSWORD: prefectpass
+      POSTGRES_DB: prefect
+    volumes:
+      - prefect-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prefect -d prefect"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - de-network
+
+  # ---------------------------------------------------------------------
   # Prefect Server
   # ---------------------------------------------------------------------
   prefect-server:
@@ -47,9 +68,13 @@ services:
     environment:
       PREFECT_HOME: /app/prefect-home
       PREFECT_API_URL: http://prefect-server:4200/api
-      PREFECT_UI_API_URL: http://localhost:4200/api 
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:prefectpass@prefect-db:5432/prefect
     volumes:
       - prefect-data:/app/prefect-home
+    depends_on:
+      prefect-db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
       interval: 15s
@@ -216,6 +241,8 @@ volumes:
   kafka-data:
     driver: local
   prefect-data:
+    driver: local
+  prefect-db-data:
     driver: local
 
 networks:

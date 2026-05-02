@@ -5,9 +5,15 @@ from dotenv import load_dotenv
 
 from prefect.client.schemas.schedules import IntervalSchedule
 from prefect import get_client
+from prefect.client.schemas.actions import WorkPoolCreate
 from prefect.exceptions import ObjectNotFound
 
-from orchestration.prefect_flows import consume_kafka_flow, generate_data_flow, process_batch_flow
+from orchestration.prefect_flows import (
+    consume_kafka_flow,
+    generate_data_flow,
+    process_batch_flow,
+    process_mongo_batches_flow,
+)
 
 load_dotenv()
 
@@ -29,8 +35,7 @@ def ensure_work_pool(max_retries=10, delay=5):
                     return
                 except ObjectNotFound:
                     client.create_work_pool(
-                        work_pool_name=WORK_POOL_NAME,
-                        type="process",
+                        WorkPoolCreate(name=WORK_POOL_NAME, type="process")
                     )
                     print(f"Work pool '{WORK_POOL_NAME}' created successfully.")
                     return
@@ -50,7 +55,7 @@ def register_deployments():
 
     ensure_work_pool()
 
-    print("\n[1/3] Registering 'generate_data_flow' deployment...")
+    print("\n[1/4] Registering 'generate_data_flow' deployment...")
     generate_data_flow.from_source(
         source="/app",
         entrypoint="orchestration/prefect_flows.py:generate_data_flow",
@@ -65,7 +70,7 @@ def register_deployments():
     )
     print(f"   OK — schedule: every {GENERATE_INTERVAL}s")
 
-    print("\n[2/3] Registering 'consume_kafka_flow' deployment...")
+    print("\n[2/4] Registering 'consume_kafka_flow' deployment...")
     consume_kafka_flow.from_source(
         source="/app",
         entrypoint="orchestration/prefect_flows.py:consume_kafka_flow",
@@ -74,29 +79,43 @@ def register_deployments():
         work_pool_name=WORK_POOL_NAME,
         schedule=IntervalSchedule(interval=timedelta(seconds=CONSUME_INTERVAL)),
         parameters={"max_poll_time": 60.0, "max_batches": 10},
-        description="Consume raw batches from Kafka, store in MongoDB, then run ETL, validate, and load to Neon every 5 minutes.",
-        tags=["consumer", "kafka", "mongo", "pipeline", "etl", "neon"],
+        description="Consume raw batches from Kafka and store in MongoDB every 5 minutes.",
+        tags=["consumer", "kafka", "mongo"],
         enforce_parameter_schema=False,
     )
     print(f"   OK — schedule: every {CONSUME_INTERVAL}s")
 
-    print("\n[3/3] Registering 'process_batch_flow' deployment...")
-    process_batch_flow.from_source(
+    print("\n[3/4] Registering 'process_mongo_batches_flow' deployment...")
+    process_mongo_batches_flow.from_source(
         source="/app",
-        entrypoint="orchestration/prefect_flows.py:process_batch_flow",
+        entrypoint="orchestration/prefect_flows.py:process_mongo_batches_flow",
     ).deploy(
-        name="process-batch-deployment",
+        name="process-mongo-batches-deployment",
         work_pool_name=WORK_POOL_NAME,
         schedule=IntervalSchedule(interval=timedelta(seconds=PROCESS_INTERVAL)),
-        parameters={},
-        description="Manual/ad-hoc batch processing: Run ETL, validate, and load to Neon. (Scheduled pipeline now handled by consume-kafka-deployment)",
-        tags=["pipeline", "etl", "neon"],
+        parameters={"max_batches": 10},
+        description="Fetch unprocessed batches from MongoDB, run ETL, validate, and load to Neon every 5 minutes.",
+        tags=["pipeline", "etl", "neon", "mongo"],
         enforce_parameter_schema=False,
     )
     print(f"   OK — schedule: every {PROCESS_INTERVAL}s")
 
-    print("\nAll deployments registered successfully!")
-    print(f"Prefect UI: {PREFECT_API_URL.replace('/api', '')}")
+    # print("\n[4/4] Registering 'process_batch_flow' deployment (manual/ad-hoc only)...")
+    # process_batch_flow.from_source(
+    #     source="/app",
+    #     entrypoint="orchestration/prefect_flows.py:process_batch_flow",
+    # ).deploy(
+    #     name="process-batch-deployment",
+    #     work_pool_name=WORK_POOL_NAME,
+    #     parameters={},
+    #     description="Manual/ad-hoc batch processing: Run ETL, validate, and load to Neon. Trigger with a batch dict parameter.",
+    #     tags=["pipeline", "etl", "neon"],
+    #     enforce_parameter_schema=False,
+    # )
+    # print(f"   OK — no schedule (manual trigger only)")
+
+    # print("\nAll deployments registered successfully!")
+    # print(f"Prefect UI: {PREFECT_API_URL.replace('/api', '')}")
 
 
 if __name__ == "__main__":

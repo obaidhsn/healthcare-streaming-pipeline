@@ -164,12 +164,16 @@ class DataValidator:
         summaries: List[Dict[str, Any]] = []
 
         for column in self.string_columns:
+            if column not in df.columns:
+                continue
             invalid_condition = df[column].notna() & ~df[column].apply(lambda value: isinstance(value, str))
             summaries.append(
                 self.build_type_summary(df, column, "expect_column_values_to_be_string", invalid_condition)
             )
 
         for column in self.integer_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -181,6 +185,8 @@ class DataValidator:
             )
 
         for column in self.float_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -192,6 +198,8 @@ class DataValidator:
             )
 
         for column in self.date_columns:
+            if column not in df.columns:
+                continue
             parsed_dates = pd.to_datetime(df[column], errors="coerce")
             invalid_condition = df[column].notna() & parsed_dates.isna()
             summaries.append(
@@ -352,7 +360,20 @@ class DataValidator:
 
         for expectation in expectations:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                result = batch.validate(expectation)
+                try:
+                    result = batch.validate(expectation)
+                except Exception as exc:
+                    config = expectation.to_json_dict().get("kwargs", {})
+                    col = config.get("column", "unknown")
+                    summaries.append({
+                        "expectation_type": expectation.to_json_dict().get("type", "unknown"),
+                        "column": col,
+                        "success": False,
+                        "unexpected_count": None,
+                        "unexpected_percent": None,
+                        "partial_unexpected_list": [f"validation_error: {exc}"],
+                    })
+                    continue
             result_dict = result.to_json_dict()
             summary = summarize_single_expectation_result(result_dict)
             summaries.append(summary)
@@ -393,137 +414,168 @@ class DataValidator:
             )
 
         for column in self.required_columns:
-            add_failed_rows(df[column].isna(), f"missing_{column}")
+            if column in df.columns:
+                add_failed_rows(df[column].isna(), f"missing_{column}")
 
         add_failed_rows(df.isna().any(axis=1), "contains_null_values")
 
-        add_failed_rows(
-            ~df["batch_id"].astype(str).str.match(r"^BATCH-\d{6}$", na=False),
-            "invalid_batch_id_format",
-        )
-        add_failed_rows(
-            ~df["patient_id"].astype(str).str.match(r"^PAT-\d{6}$", na=False),
-            "invalid_patient_id_format",
-        )
-        add_failed_rows(
-            ~df["diagnosis_id"].astype(str).str.match(r"^DIAG-\d{6}$", na=False),
-            "invalid_diagnosis_id_format",
-        )
-        add_failed_rows(
-            ~df["vital_id"].astype(str).str.match(r"^VITAL-\d{6}$", na=False),
-            "invalid_vital_id_format",
-        )
+        if "batch_id" in df.columns:
+            add_failed_rows(
+                ~df["batch_id"].astype(str).str.match(r"^BATCH-\d{6}$", na=False),
+                "invalid_batch_id_format",
+            )
+        if "patient_id" in df.columns:
+            add_failed_rows(
+                ~df["patient_id"].astype(str).str.match(r"^PAT-\d{6}$", na=False),
+                "invalid_patient_id_format",
+            )
+        if "diagnosis_id" in df.columns:
+            add_failed_rows(
+                ~df["diagnosis_id"].astype(str).str.match(r"^DIAG-\d{6}$", na=False),
+                "invalid_diagnosis_id_format",
+            )
+        if "vital_id" in df.columns:
+            add_failed_rows(
+                ~df["vital_id"].astype(str).str.match(r"^VITAL-\d{6}$", na=False),
+                "invalid_vital_id_format",
+            )
 
-        add_failed_rows(
-            (df["diagnosis_code"] == "Need Doctor Evaluation") | (df["diagnosis_name"] == "Need Doctor Evaluation"),
-            "needs_doctor_evaluation",
-        )
+        if "diagnosis_code" in df.columns and "diagnosis_name" in df.columns:
+            add_failed_rows(
+                (df["diagnosis_code"] == "Need Doctor Evaluation") | (df["diagnosis_name"] == "Need Doctor Evaluation"),
+                "needs_doctor_evaluation",
+            )
 
-        add_failed_rows(df["gender"].notna() & ~df["gender"].isin(self.valid_genders), "invalid_gender")
-        add_failed_rows(
-            df["first_name"].notna() & ~df["first_name"].astype(str).str.match(self.valid_name_regex, na=False),
-            "invalid_first_name_format",
-        )
-        add_failed_rows(
-            df["last_name"].notna() & ~df["last_name"].astype(str).str.match(self.valid_name_regex, na=False),
-            "invalid_last_name_format",
-        )
-        add_failed_rows(df["blood_group"].notna() & ~df["blood_group"].isin(self.valid_blood_groups), "invalid_blood_group")
-        add_failed_rows(df["marital_status"].notna() & ~df["marital_status"].isin(self.valid_marital_status), "invalid_marital_status")
-        add_failed_rows(df["city"].notna() & ~df["city"].isin(self.valid_cities), "invalid_city")
-        add_failed_rows(df["country"].notna() & ~df["country"].isin(self.valid_country), "invalid_country")
-        add_failed_rows(df["severity"].notna() & ~df["severity"].isin(self.valid_severity), "invalid_severity")
-        add_failed_rows(df["status"].notna() & ~df["status"].isin(self.valid_status), "invalid_status")
-        add_failed_rows(
-            df["disease_recovery_status"].notna() & ~df["disease_recovery_status"].isin(self.valid_recovery_status),
-            "invalid_disease_recovery_status",
-        )
+        if "gender" in df.columns:
+            add_failed_rows(df["gender"].notna() & ~df["gender"].isin(self.valid_genders), "invalid_gender")
+        if "first_name" in df.columns:
+            add_failed_rows(
+                df["first_name"].notna() & ~df["first_name"].astype(str).str.match(self.valid_name_regex, na=False),
+                "invalid_first_name_format",
+            )
+        if "last_name" in df.columns:
+            add_failed_rows(
+                df["last_name"].notna() & ~df["last_name"].astype(str).str.match(self.valid_name_regex, na=False),
+                "invalid_last_name_format",
+            )
+        if "blood_group" in df.columns:
+            add_failed_rows(df["blood_group"].notna() & ~df["blood_group"].isin(self.valid_blood_groups), "invalid_blood_group")
+        if "marital_status" in df.columns:
+            add_failed_rows(df["marital_status"].notna() & ~df["marital_status"].isin(self.valid_marital_status), "invalid_marital_status")
+        if "city" in df.columns:
+            add_failed_rows(df["city"].notna() & ~df["city"].isin(self.valid_cities), "invalid_city")
+        if "country" in df.columns:
+            add_failed_rows(df["country"].notna() & ~df["country"].isin(self.valid_country), "invalid_country")
+        if "severity" in df.columns:
+            add_failed_rows(df["severity"].notna() & ~df["severity"].isin(self.valid_severity), "invalid_severity")
+        if "status" in df.columns:
+            add_failed_rows(df["status"].notna() & ~df["status"].isin(self.valid_status), "invalid_status")
+        if "disease_recovery_status" in df.columns:
+            add_failed_rows(
+                df["disease_recovery_status"].notna() & ~df["disease_recovery_status"].isin(self.valid_recovery_status),
+                "invalid_disease_recovery_status",
+            )
 
-        add_failed_rows(
-            df["diagnosis_code"].notna() & ~df["diagnosis_code"].isin(self.valid_diagnosis_map.keys()),
-            "invalid_diagnosis_code",
-        )
-        add_failed_rows(
-            df["diagnosis_name"].notna() & ~df["diagnosis_name"].isin(self.valid_diagnosis_map.values()),
-            "invalid_diagnosis_name",
-        )
+        if "diagnosis_code" in df.columns:
+            add_failed_rows(
+                df["diagnosis_code"].notna() & ~df["diagnosis_code"].isin(self.valid_diagnosis_map.keys()),
+                "invalid_diagnosis_code",
+            )
+        if "diagnosis_name" in df.columns:
+            add_failed_rows(
+                df["diagnosis_name"].notna() & ~df["diagnosis_name"].isin(self.valid_diagnosis_map.values()),
+                "invalid_diagnosis_name",
+            )
 
-        diagnosis_mismatch = pd.Series(False, index=df.index)
-        for index, row in df.iterrows():
-            code = row["diagnosis_code"]
-            name = row["diagnosis_name"]
+        if "diagnosis_code" in df.columns and "diagnosis_name" in df.columns:
+            diagnosis_mismatch = pd.Series(False, index=df.index)
+            for index, row in df.iterrows():
+                code = row["diagnosis_code"]
+                name = row["diagnosis_name"]
 
-            if code == "Need Doctor Evaluation" or name == "Need Doctor Evaluation":
-                continue
+                if code == "Need Doctor Evaluation" or name == "Need Doctor Evaluation":
+                    continue
 
-            if pd.notna(code) and pd.notna(name) and code in self.valid_diagnosis_map:
-                if self.valid_diagnosis_map[code] != name:
+                if pd.notna(code) and pd.notna(name) and code in self.valid_diagnosis_map:
+                    if self.valid_diagnosis_map[code] != name:
+                        diagnosis_mismatch.loc[index] = True
+                elif pd.notna(code) and pd.notna(name) and code not in self.valid_diagnosis_map:
                     diagnosis_mismatch.loc[index] = True
-            elif pd.notna(code) and pd.notna(name) and code not in self.valid_diagnosis_map:
-                diagnosis_mismatch.loc[index] = True
 
-        add_failed_rows(diagnosis_mismatch, "invalid_diagnosis_mapping")
+            add_failed_rows(diagnosis_mismatch, "invalid_diagnosis_mapping")
 
-        add_failed_rows(
-            df["date_of_birth"].notna()
-            & (df["date_of_birth"] != "Not declared")
-            & ~df["date_of_birth"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$", na=False),
-            "invalid_date_of_birth_format",
-        )
-        add_failed_rows(
-            df["diagnosis_date"].notna() & ~df["diagnosis_date"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$", na=False),
-            "invalid_diagnosis_date_format",
-        )
-        add_failed_rows(
-            df["recorded_at"].notna() & ~df["recorded_at"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$", na=False),
-            "invalid_recorded_at_format",
-        )
+        if "date_of_birth" in df.columns:
+            add_failed_rows(
+                df["date_of_birth"].notna()
+                & (df["date_of_birth"] != "Not declared")
+                & ~df["date_of_birth"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$", na=False),
+                "invalid_date_of_birth_format",
+            )
+        if "diagnosis_date" in df.columns:
+            add_failed_rows(
+                df["diagnosis_date"].notna() & ~df["diagnosis_date"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$", na=False),
+                "invalid_diagnosis_date_format",
+            )
+        if "recorded_at" in df.columns:
+            add_failed_rows(
+                df["recorded_at"].notna() & ~df["recorded_at"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$", na=False),
+                "invalid_recorded_at_format",
+            )
 
-        age_values = df["age"].astype(str)
-        age = pd.to_numeric(df["age"], errors="coerce")
-        add_failed_rows((age_values != "Not declared") & df["age"].notna() & age.isna(), "invalid_age_numeric")
-        add_failed_rows((age_values != "Not declared") & df["age"].notna() & ((age < 1) | (age > 100)), "invalid_age_range")
-        add_failed_rows(df["age"].notna() & ~age_values.str.match(r"^(Not declared|-?\d+(?:\.0+)?)$", na=False), "invalid_age_integer_type")
+        if "age" in df.columns:
+            age_values = df["age"].astype(str)
+            age = pd.to_numeric(df["age"], errors="coerce")
+            add_failed_rows((age_values != "Not declared") & df["age"].notna() & age.isna(), "invalid_age_numeric")
+            add_failed_rows((age_values != "Not declared") & df["age"].notna() & ((age < 1) | (age > 100)), "invalid_age_range")
+            add_failed_rows(df["age"].notna() & ~age_values.str.match(r"^(Not declared|-?\d+(?:\.0+)?)$", na=False), "invalid_age_integer_type")
 
-        heart_rate = pd.to_numeric(df["heart_rate"], errors="coerce")
-        add_failed_rows(df["heart_rate"].notna() & heart_rate.isna(), "invalid_heart_rate_numeric")
-        add_failed_rows(df["heart_rate"].notna() & ((heart_rate < 40) | (heart_rate > 140)), "invalid_heart_rate_range")
-        add_failed_rows(df["heart_rate"].notna() & ~df["heart_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_heart_rate_integer_type")
+        if "heart_rate" in df.columns:
+            heart_rate = pd.to_numeric(df["heart_rate"], errors="coerce")
+            add_failed_rows(df["heart_rate"].notna() & heart_rate.isna(), "invalid_heart_rate_numeric")
+            add_failed_rows(df["heart_rate"].notna() & ((heart_rate < 40) | (heart_rate > 140)), "invalid_heart_rate_range")
+            add_failed_rows(df["heart_rate"].notna() & ~df["heart_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_heart_rate_integer_type")
 
-        systolic_bp = pd.to_numeric(df["systolic_bp"], errors="coerce")
-        add_failed_rows(df["systolic_bp"].notna() & systolic_bp.isna(), "invalid_systolic_bp_numeric")
-        add_failed_rows(df["systolic_bp"].notna() & ((systolic_bp < 80) | (systolic_bp > 220)), "invalid_systolic_bp_range")
-        add_failed_rows(df["systolic_bp"].notna() & ~df["systolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_systolic_bp_integer_type")
+        if "systolic_bp" in df.columns:
+            systolic_bp = pd.to_numeric(df["systolic_bp"], errors="coerce")
+            add_failed_rows(df["systolic_bp"].notna() & systolic_bp.isna(), "invalid_systolic_bp_numeric")
+            add_failed_rows(df["systolic_bp"].notna() & ((systolic_bp < 80) | (systolic_bp > 220)), "invalid_systolic_bp_range")
+            add_failed_rows(df["systolic_bp"].notna() & ~df["systolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_systolic_bp_integer_type")
 
-        diastolic_bp = pd.to_numeric(df["diastolic_bp"], errors="coerce")
-        add_failed_rows(df["diastolic_bp"].notna() & diastolic_bp.isna(), "invalid_diastolic_bp_numeric")
-        add_failed_rows(df["diastolic_bp"].notna() & ((diastolic_bp < 40) | (diastolic_bp > 130)), "invalid_diastolic_bp_range")
-        add_failed_rows(df["diastolic_bp"].notna() & ~df["diastolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_diastolic_bp_integer_type")
+        if "diastolic_bp" in df.columns:
+            diastolic_bp = pd.to_numeric(df["diastolic_bp"], errors="coerce")
+            add_failed_rows(df["diastolic_bp"].notna() & diastolic_bp.isna(), "invalid_diastolic_bp_numeric")
+            add_failed_rows(df["diastolic_bp"].notna() & ((diastolic_bp < 40) | (diastolic_bp > 130)), "invalid_diastolic_bp_range")
+            add_failed_rows(df["diastolic_bp"].notna() & ~df["diastolic_bp"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_diastolic_bp_integer_type")
 
-        temperature = pd.to_numeric(df["temperature"], errors="coerce")
-        add_failed_rows(df["temperature"].notna() & temperature.isna(), "invalid_temperature_numeric")
-        add_failed_rows(df["temperature"].notna() & ((temperature < 34) | (temperature > 42)), "invalid_temperature_range")
-        add_failed_rows(df["temperature"].notna() & ~df["temperature"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_temperature_float_type")
+        if "temperature" in df.columns:
+            temperature = pd.to_numeric(df["temperature"], errors="coerce")
+            add_failed_rows(df["temperature"].notna() & temperature.isna(), "invalid_temperature_numeric")
+            add_failed_rows(df["temperature"].notna() & ((temperature < 34) | (temperature > 42)), "invalid_temperature_range")
+            add_failed_rows(df["temperature"].notna() & ~df["temperature"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_temperature_float_type")
 
-        respiratory_rate = pd.to_numeric(df["respiratory_rate"], errors="coerce")
-        add_failed_rows(df["respiratory_rate"].notna() & respiratory_rate.isna(), "invalid_respiratory_rate_numeric")
-        add_failed_rows(df["respiratory_rate"].notna() & ((respiratory_rate < 8) | (respiratory_rate > 40)), "invalid_respiratory_rate_range")
-        add_failed_rows(df["respiratory_rate"].notna() & ~df["respiratory_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_respiratory_rate_integer_type")
+        if "respiratory_rate" in df.columns:
+            respiratory_rate = pd.to_numeric(df["respiratory_rate"], errors="coerce")
+            add_failed_rows(df["respiratory_rate"].notna() & respiratory_rate.isna(), "invalid_respiratory_rate_numeric")
+            add_failed_rows(df["respiratory_rate"].notna() & ((respiratory_rate < 8) | (respiratory_rate > 40)), "invalid_respiratory_rate_range")
+            add_failed_rows(df["respiratory_rate"].notna() & ~df["respiratory_rate"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_respiratory_rate_integer_type")
 
-        oxygen_saturation = pd.to_numeric(df["oxygen_saturation"], errors="coerce")
-        add_failed_rows(df["oxygen_saturation"].notna() & oxygen_saturation.isna(), "invalid_oxygen_saturation_numeric")
-        add_failed_rows(df["oxygen_saturation"].notna() & ((oxygen_saturation < 70) | (oxygen_saturation > 100)), "invalid_oxygen_saturation_range")
-        add_failed_rows(df["oxygen_saturation"].notna() & ~df["oxygen_saturation"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_oxygen_saturation_integer_type")
+        if "oxygen_saturation" in df.columns:
+            oxygen_saturation = pd.to_numeric(df["oxygen_saturation"], errors="coerce")
+            add_failed_rows(df["oxygen_saturation"].notna() & oxygen_saturation.isna(), "invalid_oxygen_saturation_numeric")
+            add_failed_rows(df["oxygen_saturation"].notna() & ((oxygen_saturation < 70) | (oxygen_saturation > 100)), "invalid_oxygen_saturation_range")
+            add_failed_rows(df["oxygen_saturation"].notna() & ~df["oxygen_saturation"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_oxygen_saturation_integer_type")
 
-        blood_glucose = pd.to_numeric(df["blood_glucose"], errors="coerce")
-        add_failed_rows(df["blood_glucose"].notna() & blood_glucose.isna(), "invalid_blood_glucose_numeric")
-        add_failed_rows(df["blood_glucose"].notna() & ((blood_glucose < 40) | (blood_glucose > 400)), "invalid_blood_glucose_range")
-        add_failed_rows(df["blood_glucose"].notna() & ~df["blood_glucose"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_blood_glucose_integer_type")
+        if "blood_glucose" in df.columns:
+            blood_glucose = pd.to_numeric(df["blood_glucose"], errors="coerce")
+            add_failed_rows(df["blood_glucose"].notna() & blood_glucose.isna(), "invalid_blood_glucose_numeric")
+            add_failed_rows(df["blood_glucose"].notna() & ((blood_glucose < 40) | (blood_glucose > 400)), "invalid_blood_glucose_range")
+            add_failed_rows(df["blood_glucose"].notna() & ~df["blood_glucose"].astype(str).str.match(r"^-?\d+(?:\.0+)?$", na=False), "invalid_blood_glucose_integer_type")
 
-        bmi = pd.to_numeric(df["bmi"], errors="coerce")
-        add_failed_rows(df["bmi"].notna() & bmi.isna(), "invalid_bmi_numeric")
-        add_failed_rows(df["bmi"].notna() & ((bmi < 10) | (bmi > 60)), "invalid_bmi_range")
-        add_failed_rows(df["bmi"].notna() & ~df["bmi"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_bmi_float_type")
+        if "bmi" in df.columns:
+            bmi = pd.to_numeric(df["bmi"], errors="coerce")
+            add_failed_rows(df["bmi"].notna() & bmi.isna(), "invalid_bmi_numeric")
+            add_failed_rows(df["bmi"].notna() & ((bmi < 10) | (bmi > 60)), "invalid_bmi_range")
+            add_failed_rows(df["bmi"].notna() & ~df["bmi"].astype(str).str.match(r"^-?\d+\.\d+$", na=False), "invalid_bmi_float_type")
 
         passed_df = df[~failed_mask].copy()
         quarantine_df = df[failed_mask].copy()

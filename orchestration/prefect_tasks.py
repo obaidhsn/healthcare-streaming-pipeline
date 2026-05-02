@@ -1,8 +1,10 @@
 import json
 import time
+import uuid
 
 import pandas as pd
 import requests
+from bson import ObjectId
 from prefect import task
 from prefect.logging import get_run_logger
 from pymongo import MongoClient
@@ -118,9 +120,12 @@ def consume_kafka_to_mongo_task(max_poll_time: float = 60.0, max_batches: int = 
     if not Config.MONGODB_URI:
         raise RuntimeError("MONGODB_URI is missing in .env")
 
+    # Unique consumer group per run so auto_offset_reset="earliest" always reads from the beginning
+    consumer_group = f"{Config.KAFKA_CONSUMER_GROUP}-{uuid.uuid4().hex[:6]}"
+
     app = Application(
         broker_address=Config.KAFKA_BROKER,
-        consumer_group=Config.KAFKA_CONSUMER_GROUP,
+        consumer_group=consumer_group,
         auto_offset_reset="earliest",
         loglevel=Config.KAFKA_LOG_LEVEL,
     )
@@ -131,10 +136,11 @@ def consume_kafka_to_mongo_task(max_poll_time: float = 60.0, max_batches: int = 
 
     logger.info(
         f"Starting Kafka consumer | broker={Config.KAFKA_BROKER} "
-        f"| topic={Config.KAFKA_TOPIC_RAW_BATCHES} | max_poll_time={max_poll_time}s | max_batches={max_batches}"
+        f"| topic={Config.KAFKA_TOPIC_RAW_BATCHES} | group={consumer_group} "
+        f"| max_poll_time={max_poll_time}s | max_batches={max_batches}"
     )
 
-    with app.get_consumer(auto_commit_enable=True) as consumer:
+    with app.get_consumer(auto_commit_enable=False) as consumer:
         consumer.subscribe(topics=[Config.KAFKA_TOPIC_RAW_BATCHES])
 
         start_time = time.time()
@@ -161,17 +167,28 @@ def consume_kafka_to_mongo_task(max_poll_time: float = 60.0, max_batches: int = 
 
                 event = json.loads(decoded_value)
                 payload = event.get("payload", {})
+                batch_id = payload.get("batch_id")
+
+                if not batch_id:
+                    logger.warning("Message missing batch_id, skipping")
+                    continue
+
+                # Idempotency: skip if already in MongoDB
+                if mongo_collection.find_one({"batch_id": batch_id}):
+                    logger.info("Batch %s already in MongoDB, skipping", batch_id)
+                    consumer.store_offsets(message=msg)
+                    continue
 
                 document = {
-                    "batch_id": payload.get("batch_id"),
+                    "batch_id": batch_id,
                     "records": payload.get("records", []),
                     "stored_at": event.get("timestamp"),
                     "source": event.get("source"),
                     "type": event.get("type"),
+                    "status": "pending",
                 }
 
                 mongo_collection.insert_one(document)
-                batch_id = document["batch_id"]
                 consumed_batch_ids.append(batch_id)
                 consumer.store_offsets(message=msg)
 
@@ -200,3 +217,67 @@ def fetch_batches_from_mongo_task(batch_ids: list):
 
     logger.info(f"Fetched {len(batches)} batches from MongoDB for IDs: {batch_ids}")
     return batches
+
+
+@task(name="fetch-unprocessed-batches-from-mongo-task", log_prints=True)
+def fetch_unprocessed_batches_from_mongo_task(max_batches: int = 10):
+    logger = get_run_logger()
+
+    if not Config.MONGODB_URI:
+        raise RuntimeError("MONGODB_URI is missing in .env")
+
+    mongo_client = MongoClient(Config.MONGODB_URI)
+    mongo_db = mongo_client[Config.MONGODB_DB_NAME]
+    mongo_collection = mongo_db[Config.MONGODB_COLLECTION]
+
+    cursor = (
+        mongo_collection.find({"status": {"$in": ["pending", None]}})
+        .sort("stored_at", 1)
+        .limit(max_batches)
+    )
+
+    batches = []
+    for document in cursor:
+        batch_id = document.get("batch_id")
+        if not batch_id:
+            continue
+
+        mongo_collection.update_one(
+            {"_id": document["_id"]},
+            {"$set": {"status": "processing"}}
+        )
+
+        batches.append({
+            "mongo_id": str(document["_id"]),
+            "batch_id": batch_id,
+            "records": document.get("records", []),
+            "stored_at": document.get("stored_at"),
+        })
+
+    mongo_client.close()
+    logger.info(f"Fetched {len(batches)} unprocessed batches from MongoDB")
+    return batches
+
+
+@task(name="mark-batch-processed-task", log_prints=True)
+def mark_batch_processed_task(mongo_id: str):
+    logger = get_run_logger()
+
+    if not Config.MONGODB_URI:
+        raise RuntimeError("MONGODB_URI is missing in .env")
+
+    mongo_client = MongoClient(Config.MONGODB_URI)
+    mongo_db = mongo_client[Config.MONGODB_DB_NAME]
+    mongo_collection = mongo_db[Config.MONGODB_COLLECTION]
+
+    result = mongo_collection.update_one(
+        {"_id": ObjectId(mongo_id)},
+        {"$set": {"status": "processed"}}
+    )
+
+    mongo_client.close()
+    if result.modified_count:
+        logger.info(f"Marked batch {mongo_id} as processed in MongoDB")
+    else:
+        logger.warning(f"Batch {mongo_id} not found or already processed")
+    return result.modified_count

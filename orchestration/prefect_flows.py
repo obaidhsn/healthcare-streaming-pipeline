@@ -70,21 +70,39 @@ def consume_kafka_flow(max_poll_time: float = 60.0, max_batches: int = 10):
 
     consumed_batch_ids = consume_kafka_to_mongo_task(max_poll_time=max_poll_time, max_batches=max_batches)
 
-    if not consumed_batch_ids:
-        logger.info("No batches consumed from Kafka, skipping pipeline")
-        return {"consumed": 0, "processed": 0}
+    logger.info(
+        f"Consume Kafka flow completed | batches_consumed={len(consumed_batch_ids)}"
+    )
+    return {"consumed": len(consumed_batch_ids)}
 
-    batches = fetch_batches_from_mongo_task(consumed_batch_ids)
+
+@flow(name="process-mongo-batches-flow", log_prints=True)
+def process_mongo_batches_flow(max_batches: int = 10):
+    from orchestration.prefect_tasks import (
+        fetch_unprocessed_batches_from_mongo_task,
+        mark_batch_processed_task,
+    )
+
+    logger = get_run_logger()
+    logger.info(f"Process MongoDB batches flow started | max_batches={max_batches}")
+
+    batches = fetch_unprocessed_batches_from_mongo_task(max_batches=max_batches)
+
+    if not batches:
+        logger.info("No unprocessed batches found in MongoDB, skipping pipeline")
+        return {"processed": 0}
 
     processed_count = 0
     for batch in batches:
         try:
-            process_batch_flow(batch)
-            processed_count += 1
+            result = process_batch_flow(batch)
+            if result:
+                mark_batch_processed_task(batch["mongo_id"])
+                processed_count += 1
         except Exception as exc:
             logger.error(f"Failed to process batch {batch.get('batch_id')}: {exc}")
 
     logger.info(
-        f"Consume Kafka flow completed | batches_consumed={len(consumed_batch_ids)} | batches_processed={processed_count}"
+        f"Process MongoDB batches flow completed | batches_processed={processed_count}"
     )
-    return {"consumed": len(consumed_batch_ids), "processed": processed_count}
+    return {"processed": processed_count}
