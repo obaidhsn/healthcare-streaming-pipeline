@@ -4,7 +4,7 @@ from datetime import timedelta
 from dotenv import load_dotenv
 
 from prefect.client.schemas.schedules import IntervalSchedule
-
+from prefect.client.schemas.actions import WorkPoolCreate
 from orchestration.flows.generate_flow import generate_and_publish
 from orchestration.flows.process_flow import process_pipeline
 
