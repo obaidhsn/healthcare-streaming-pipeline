@@ -112,6 +112,7 @@ class DataCleaner:
             "blood_glucose",
             "bmi",
         ]
+        self.marital_status_fill_values = ["Single", "Married", "Divorced", "Widowed"]
 
     def _strip_and_nullify_text(self, series: pd.Series) -> pd.Series:
         series = series.apply(lambda x: x.strip() if isinstance(x, str) else x)
@@ -200,12 +201,25 @@ class DataCleaner:
             )
             df["blood_group"] = df["blood_group"].fillna("Not declared")
 
+        if "marital_status" not in df.columns:
+            df["marital_status"] = pd.Series(self.marital_status_fill_values).sample(
+                n=len(df),
+                replace=True,
+            ).values
+
         if "marital_status" in df.columns:
             df["marital_status"] = df["marital_status"].apply(
                 lambda x: x.lower() if isinstance(x, str) else x
             )
             df["marital_status"] = df["marital_status"].replace(self.marital_status_map)
-            df["marital_status"] = df["marital_status"].fillna("Not declared")
+            missing_marital_status = df["marital_status"].isna()
+            if missing_marital_status.any():
+                df.loc[missing_marital_status, "marital_status"] = pd.Series(
+                    self.marital_status_fill_values
+                ).sample(
+                    n=missing_marital_status.sum(),
+                    replace=True,
+                ).values
 
         if "city" in df.columns:
             df["city"] = df["city"].apply(
