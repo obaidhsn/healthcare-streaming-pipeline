@@ -1,17 +1,18 @@
 from datetime import datetime
 import math
+import os
 
 from fastapi import FastAPI
 import pandas as pd
 from sqlalchemy import create_engine
-
-from config import Config
+from dotenv import load_dotenv
+load_dotenv(override=True)
 
 app = FastAPI()
-engine = create_engine(Config.NEON_DB_URL)
+engine = create_engine(os.getenv("NEON_DB_URL"))
 
 def fetch_latest_data() -> pd.DataFrame:
-    df = pd.read_sql(f"SELECT * FROM {Config.NEON_TABLE_NAME}", engine)
+    df = pd.read_sql(f"SELECT * FROM {os.getenv('NEON_TABLE_NAME')}", engine)
 
     df["date_of_birth"] = pd.to_datetime(df["date_of_birth"], errors="coerce")
     df["diagnosis_date"] = pd.to_datetime(df["diagnosis_date"], errors="coerce")
@@ -251,7 +252,7 @@ def summary_metrics_data(df: pd.DataFrame):
 def build_analytics(df: pd.DataFrame):
     return {
         "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "table_name": Config.NEON_TABLE_NAME,
+        "table_name": os.getenv("NEON_TABLE_NAME"),
         "summary_metrics": summary_metrics_data(df),
         "distributions": {
             "gender_distribution": count_data(df, "gender"),
@@ -318,7 +319,7 @@ def health():
     df = fetch_latest_data()
     return {
         "status": "healthy",
-        "table_name": Config.NEON_TABLE_NAME,
+        "table_name": os.getenv("NEON_TABLE_NAME"),
         "row_count": int(len(df)),
     }
 
