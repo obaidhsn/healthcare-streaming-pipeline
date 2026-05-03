@@ -35,6 +35,7 @@ class DataValidator:
     def __init__(self):
         logging.getLogger("great_expectations").setLevel(logging.ERROR)
         self.valid_name_regex = r"^(Not declared|[A-Z][a-z]*(?: [A-Z][a-z]*)*)$"
+        self.skipped_before_columns = {"marital_status"}
 
         self.required_columns = [
             "batch_id",
@@ -74,7 +75,6 @@ class DataValidator:
             "last_name",
             "gender",
             "blood_group",
-            "marital_status",
             "city",
             "country",
             "diagnosis_id",
@@ -121,12 +121,16 @@ class DataValidator:
         summaries: List[Dict[str, Any]] = []
 
         for column in self.string_columns:
+            if column not in df.columns:
+                continue
             invalid_condition = df[column].notna() & ~df[column].apply(lambda value: isinstance(value, str))
             summaries.append(
                 self.build_type_summary(df, column, "expect_column_values_to_be_string", invalid_condition)
             )
 
         for column in self.integer_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -138,6 +142,8 @@ class DataValidator:
             )
 
         for column in self.float_like_columns:
+            if column not in df.columns:
+                continue
             values = df[column].astype(str)
             numeric = pd.to_numeric(df[column], errors="coerce")
             invalid_condition = (
@@ -149,6 +155,8 @@ class DataValidator:
             )
 
         for column in self.date_columns:
+            if column not in df.columns:
+                continue
             parsed_dates = pd.to_datetime(df[column], errors="coerce")
             invalid_condition = df[column].notna() & parsed_dates.isna()
             summaries.append(
@@ -161,6 +169,8 @@ class DataValidator:
         expectations: List[Any] = []
 
         for column in self.required_columns:
+            if column in self.skipped_before_columns:
+                continue
             expectations.append(
                 gx.expectations.ExpectColumnToExist(column=column, severity="critical")
             )
@@ -199,11 +209,6 @@ class DataValidator:
                 gx.expectations.ExpectColumnValuesToBeInSet(
                     column="blood_group",
                     value_set=["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-", "Not declared"],
-                    severity="warning",
-                ),
-                gx.expectations.ExpectColumnValuesToBeInSet(
-                    column="marital_status",
-                    value_set=["Single", "Married", "Divorced", "Widowed", "Not declared"],
                     severity="warning",
                 ),
                 gx.expectations.ExpectColumnValuesToBeInSet(
@@ -268,6 +273,20 @@ class DataValidator:
 
         return expectations
 
+    def build_optional_expectations(self, validation_df: pd.DataFrame) -> List[Any]:
+        expectations: List[Any] = []
+
+        if "marital_status" in validation_df.columns:
+            expectations.append(
+                gx.expectations.ExpectColumnValuesToBeInSet(
+                    column="marital_status",
+                    value_set=["Single", "Married", "Divorced", "Widowed"],
+                    severity="warning",
+                )
+            )
+
+        return expectations
+
     def validate(self, df: pd.DataFrame, batch_id: str) -> pd.DataFrame:
         validation_df = df.copy()
 
@@ -293,6 +312,7 @@ class DataValidator:
 
         batch = build_batch_from_dataframe(validation_df, source_name, asset_name, batch_name)
         expectations = self.build_expectations()
+        expectations.extend(self.build_optional_expectations(validation_df))
 
         summaries: List[Dict[str, Any]] = []
 

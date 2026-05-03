@@ -75,7 +75,7 @@ class DataValidator:
 
         self.valid_genders = ["Male", "Female", "Other", "Not declared"]
         self.valid_blood_groups = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-", "Not declared"]
-        self.valid_marital_status = ["Single", "Married", "Divorced", "Widowed", "Not declared"]
+        self.valid_marital_status = ["Single", "Married", "Divorced", "Widowed"]
         self.valid_cities = [
             "Karachi",
             "Lahore",
@@ -250,7 +250,7 @@ class DataValidator:
                 ),
                 gx.expectations.ExpectColumnValuesToBeInSet(
                     column="marital_status",
-                    value_set=["Single", "Married", "Divorced", "Widowed", "Not declared"],
+                    value_set=["Single", "Married", "Divorced", "Widowed"],
                     mostly=0.7,
                     severity="warning",
                 ),
