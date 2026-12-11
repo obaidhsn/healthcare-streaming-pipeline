@@ -13,7 +13,6 @@ RUN pip install --no-cache-dir -r requirements-backend.txt
 
 COPY backend/ ./backend/
 COPY config.py .
-COPY .env .
 
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1

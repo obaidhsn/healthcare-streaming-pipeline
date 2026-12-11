@@ -1,6 +1,6 @@
 import pandas as pd
-from kafka.consumer import consume_batch
-from kafka.producer import publish_clean_batch
+from streaming.consumer import consume_batch
+from streaming.producer import publish_clean_batch
 
 
 def clean_healthcare_data():

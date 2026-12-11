@@ -3,7 +3,7 @@
 # Generate → Kafka (healthcare_raw) → Transform → Kafka (healthcare_clean) → Validate → Kafka (healthcare_validated) → Load → Neon
 
 from data_generator.generator import generate_batch
-from kafka.producer import publish_batch
+from streaming.producer import publish_batch
 from transformations.transformations import clean_healthcare_data
 from validation.validation import validate_data
 from storage.loader import load_to_neon
@@ -101,7 +101,7 @@ if __name__ == "__main__":
         try:
             num_records = int(sys.argv[1])
         except ValueError:
-            print("Usage: python test_pipeline_local.py [num_records]")
+            print("Usage: python -m scripts.run_local_pipeline [num_records]")
             sys.exit(1)
     
     print("🧪 LOCAL TEST PIPELINE (No API Required)")
