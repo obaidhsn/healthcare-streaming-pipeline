@@ -9,8 +9,8 @@ import logging
 from dotenv import load_dotenv
 
 from data_generator.generator import generate_batch
-from kafka.producer import publish_batch
-from kafka.consumer import consume_batches_iter
+from streaming.producer import publish_batch
+from streaming.consumer import consume_batches_iter
 
 load_dotenv()
 

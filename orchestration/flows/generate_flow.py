@@ -9,7 +9,7 @@ from datetime import datetime
 from prefect import flow, task, get_run_logger
 
 from data_generator.generator import generate_batch
-from kafka.producer import publish_batch
+from streaming.producer import publish_batch
 
 
 @task(retries=3, retry_delay_seconds=30)

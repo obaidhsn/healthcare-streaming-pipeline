@@ -12,7 +12,6 @@ RUN pip install --no-cache-dir -r requirements-frontend.txt
 
 COPY frontend/ ./frontend/
 COPY config.py .
-COPY .env .
 
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1

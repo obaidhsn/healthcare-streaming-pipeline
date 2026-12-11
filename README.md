@@ -1,4 +1,4 @@
-# DE-Project-Group1 — Healthcare Data Pipeline
+# Healthcare Streaming Pipeline
 
 End-to-end data engineering pipeline using **Prefect** for orchestration, **Kafka** (KRaft mode) for intermediate storage, and **Neon PostgreSQL** as the final data warehouse. Synthetic healthcare data is generated locally with **Faker** — no external LLM APIs required.
 
@@ -118,7 +118,7 @@ If you prefer to run components individually:
 pip install -r requirements.txt
 
 # 2. Start Kafka locally (or use Docker for just Kafka)
-#    See kafka/ directory for standalone producer/consumer tests.
+#    See streaming/ for standalone producer/consumer tests.
 
 # 3. Run a single flow manually
 python -c "from orchestration.flows.generate_flow import generate_and_publish; generate_and_publish()"
@@ -136,19 +136,30 @@ python orchestration/deploy.py
 
 ```
 ├── backend/              # FastAPI app (models, routes, CRUD)
-├── conversion/           # JSON batch → CSV conversion
-├── data_generator/       # Faker-based synthetic healthcare generator
 ├── frontend/             # Streamlit dashboard
-├── ingestion/            # Ingestion utilities
-├── kafka/                # Producer, consumer, streaming tests
-├── orchestration/        # Prefect flows + deployment registration
-├── storage/              # Neon PostgreSQL loader
+├── data_generator/       # Faker-based synthetic healthcare generator
+├── ingestion/            # Legacy LLM generator (Gemini/Ollama) + prompt
+├── streaming/            # Kafka producer / consumer (quixstreams)
 ├── transformations/      # Data cleaning & type fixing
 ├── validation/           # Great Expectations validations
-├── Dockerfile            # Single Python app image
-├── docker-compose.yml    # Full stack orchestration
-├── requirements.txt      # Python dependencies
-└── .env.example          # Environment variable template
+├── storage/              # PostgreSQL / Neon loader
+├── conversion/           # JSON batch -> CSV conversion
+├── orchestration/        # Prefect flows + deployment registration
+├── scripts/              # One-off runners: local pipeline, seeding, DB check
+├── docker/               # Per-service Dockerfiles
+├── docker-compose.yml    # Full stack
+├── config.py             # Env-driven settings
+├── requirements*.txt     # All-in-one + per-service deps
+└── .env.example          # Environment template (copy to .env)
+```
+
+### Scripts
+
+```bash
+python -m scripts.run_local_pipeline 15   # Faker -> Kafka -> clean -> validate -> load
+python -m scripts.seed_patients           # seed sample patients for the API
+python -m scripts.check_db_connection     # verify Postgres credentials
+python -m scripts.run_llm_pipeline        # legacy Gemini/Ollama generator
 ```
 
 ## Data Generator Details
@@ -164,7 +175,7 @@ python orchestration/deploy.py
 - **Mode**: KRaft (no Zookeeper)
 - **Topic**: `healthcare_raw`
 - **Serialization**: JSON
-- **Standalone tests**: `kafka/streaming.py`
+- **Standalone tests**: `streaming/streaming.py`
 
 ## Validation
 
@@ -174,4 +185,4 @@ python orchestration/deploy.py
 
 ## License
 
-Project for AI620 Data Engineering coursework.
+Built for AI620 Data Engineering coursework (LUMS). See `LICENSE`.

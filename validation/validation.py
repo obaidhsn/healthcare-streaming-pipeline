@@ -1,7 +1,7 @@
 import pandas as pd
 import great_expectations as gx
-from kafka.consumer import consume_batch
-from kafka.producer import publish_validated_batch
+from streaming.consumer import consume_batch
+from streaming.producer import publish_validated_batch
 
 
 def validate_data():

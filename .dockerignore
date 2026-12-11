@@ -19,3 +19,6 @@ validation/results/
 .pytest_cache/
 .mypy_cache/
 prefect-home/
+.env
+.env.*
+!.env.example

@@ -1,7 +1,7 @@
 import pandas as pd
 import psycopg2
 import os
-from kafka.consumer import consume_batch
+from streaming.consumer import consume_batch
 from dotenv import load_dotenv
 
 load_dotenv()
